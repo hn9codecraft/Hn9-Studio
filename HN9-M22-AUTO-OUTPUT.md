@@ -163,7 +163,7 @@ Open issues:
 #### GIT INTEGRATION
 
 Sprint Branch: m22/work-wise-ai-boxes
-Commit: recorded in the commit that contains this file
+Commit: 3f661f8c5c989438ed2ce4669a145b35e71f50d3
 Commit Message: feat(m22): add work-wise AI boxes, auto-tested keys and usage page
 Files Committed: the files listed above. `.env`, `logs/`, `Frontend/dist`, `vendor/`, and `node_modules/` were not staged.
 Secret Scan: test placeholders only (`xai-test-key-1234`, `sk-ant-test-key-1234`, `sk-or-v1-test-key-1234`, `sk-proj-test-key-1234`, `sk-plain-test-key-1234`, `AIza-test-key-1234`, `env-placeholder`, `rw-live-test-key-1234`, `luma-test-key-1234`, `seedance-test-key-1234`). No real keys, no `.env`, no private key, no `C:\Users\` path.
