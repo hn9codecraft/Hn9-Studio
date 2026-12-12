@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { allowedFor, gujaratiWarning, keyProblem, platformLabel, statusLabel } from './workStepForm.js';
+
+test('status labels use plain English', () => {
+  assert.equal(statusLabel('none'), 'No key');
+  assert.equal(statusLabel('connected'), 'Connected');
+  assert.equal(statusLabel('invalid_key'), 'Key rejected');
+  assert.equal(statusLabel('unreachable'), 'Could not reach');
+  assert.equal(statusLabel('rate_limited'), 'Could not reach');
+  assert.equal(statusLabel('not_tested'), 'Not tested');
+  assert.equal(statusLabel('not_verifiable'), 'Saved; checked on first generation');
+});
+
+test('Gujarati xAI is labelled experimental', () => {
+  assert.equal(platformLabel('voice_gu', 'xai', 'xAI'), 'xAI (Experimental)');
+  assert.equal(platformLabel('voice_en', 'xai', 'xAI'), 'xAI');
+  assert.match(gujaratiWarning('voice_gu', 'xai'), /experimental/i);
+  assert.equal(gujaratiWarning('voice_en', 'xai'), '');
+});
+
+test('allowed platforms come from the box', () => {
+  const allowed = allowedFor('character_image', [
+    { slug: 'openai', label: 'OpenAI' },
+    { slug: 'gemini', label: 'Gemini' },
+    { slug: 'xai', label: 'xAI' },
+  ]);
+  assert.deepEqual(allowed.map((item) => item.slug), ['openai', 'gemini', 'xai']);
+  assert.equal(allowed.some((item) => item.slug === 'claude'), false);
+});
+
+test('client key checks reject empty-looking mistakes but allow a blank reuse', () => {
+  assert.equal(keyProblem(''), '');
+  assert.equal(keyProblem('   '), '');
+  assert.match(keyProblem('abc def'), /spaces/);
+  assert.match(keyProblem('••••1234'), /hidden/);
+  assert.equal(keyProblem('xai-test-key-1234'), '');
+});

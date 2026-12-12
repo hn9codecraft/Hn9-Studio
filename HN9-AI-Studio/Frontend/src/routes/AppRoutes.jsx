@@ -7,6 +7,7 @@ import CreateProjectPage from '../pages/projects/CreateProjectPage';
 import ProjectsPage from '../pages/projects/ProjectsPage';
 import ProjectWorkspacePage from '../pages/projects/ProjectWorkspacePage';
 import ProvidersPage from '../pages/ProvidersPage';
+import UsagePage from '../pages/UsagePage';
 import SettingsPage from '../pages/SettingsPage';
 import ProjectStoryPage from '../pages/story/ProjectStoryPage';
 import GuestRoute from './GuestRoute';
@@ -50,6 +51,7 @@ export default function AppRoutes() {
           <Route path="/projects/:projectId/:section" element={<ProjectWorkspacePage />} />
           <Route path="/generations" element={<GenerationsPage />} />
           <Route path="/providers" element={<ProvidersPage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>

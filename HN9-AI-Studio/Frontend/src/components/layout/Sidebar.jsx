@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/projects', label: 'Projects', icon: 'bi-folder2-open' },
   { to: '/settings', label: 'Settings', icon: 'bi-gear' },
   { to: '/providers', label: 'AI services', icon: 'bi-hdd-network', adminOnly: true },
+  { to: '/usage', label: 'Usage', icon: 'bi-bar-chart', adminOnly: true },
 ];
 
 export default function Sidebar() {

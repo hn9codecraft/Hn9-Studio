@@ -16,6 +16,7 @@ use App\Providers\AIServiceProvider;
 use App\Story\Contracts\StoryCapabilityRouterInterface;
 use App\Story\Contracts\StoryVideoEngineInterface;
 use App\Support\RuntimeProviderCredentials;
+use App\Support\WorkStepResolver;
 use Database\Seeders\AiProviderSeeder;
 use Illuminate\Support\Carbon;
 
@@ -220,6 +221,8 @@ final class ProviderCredentialService
         if ($provider instanceof AIServiceProvider) {
             $provider->boot();
         }
+
+        app(WorkStepResolver::class)->forget();
     }
 
     private function provider(string $slug): AiProvider

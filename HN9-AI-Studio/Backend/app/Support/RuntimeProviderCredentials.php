@@ -170,6 +170,8 @@ final class RuntimeProviderCredentials
                     }
                 }
             }
+
+            app(WorkStepRuntimeOverlay::class)->apply($this);
         } catch (QueryException) {
             Log::warning('Provider credential overlay skipped because the database is not ready.');
         } catch (Throwable) {
@@ -238,6 +240,9 @@ final class RuntimeProviderCredentials
             foreach ($settings as $path) {
                 config([$path => $this->original($path)]);
             }
+        }
+        foreach (WorkStepRuntimeOverlay::RESET_PATHS as $path) {
+            config([$path => $this->original($path)]);
         }
     }
 

@@ -13,6 +13,7 @@ use App\Story\Models\StoryScene;
 use App\Story\Models\StorySceneVersion;
 use App\Story\Models\StoryVideoGenerationJob;
 use App\Story\Support\StoryCostEstimate;
+use App\Story\Support\StoryRoleProvider;
 use App\Story\Support\StoryVoiceProviderSelector;
 use App\Story\Video\StoryVideoGenerationRequest;
 use App\Story\Video\StoryVideoProviderOrchestrator;
@@ -50,10 +51,10 @@ final readonly class StoryCostEstimator
         if ($request->capability === StoryVideoCapability::Audio) {
             $language = is_string($request->metadata['story_language_code'] ?? null) ? $request->metadata['story_language_code'] : null;
             if (app(StoryVoiceProviderSelector::class)->providerFor($language) === 'xai') {
-                return $this->price('audio', 'audio.xai', null, 'characters', mb_strlen((string) $request->prompt), $this->xaiAudioRate(), $connected || $this->xaiConnected());
+                return $this->price('audio', 'audio.xai', null, 'characters', mb_strlen((string) $request->prompt), $this->priced('xai', 'tts', 'characters', $this->xaiAudioRate()), $connected || $this->xaiConnected());
             }
 
-            return $this->price('audio', 'audio.elevenlabs', null, 'characters', mb_strlen((string) $request->prompt), $this->audioRate(), $connected || $this->audioConnected());
+            return $this->price('audio', 'audio.elevenlabs', null, 'characters', mb_strlen((string) $request->prompt), $this->priced('elevenlabs', 'eleven_multilingual_v2', 'characters', $this->audioRate()), $connected || $this->audioConnected());
         }
 
         $provider = $providerKey !== '' ? $providerKey : $this->fallbackProvider();
@@ -105,10 +106,10 @@ final readonly class StoryCostEstimator
         $text = (string) ($params['text'] ?? '');
         $language = is_string($params['language'] ?? null) ? $params['language'] : null;
         if (app(StoryVoiceProviderSelector::class)->providerFor($language) === 'xai') {
-            return $this->price('audio', 'audio.xai', null, 'characters', (float) mb_strlen($text), $this->xaiAudioRate(), $this->xaiConnected());
+            return $this->price('audio', 'audio.xai', null, 'characters', (float) mb_strlen($text), $this->priced('xai', 'tts', 'characters', $this->xaiAudioRate()), $this->xaiConnected());
         }
 
-        return $this->price('audio', 'audio.elevenlabs', null, 'characters', (float) mb_strlen($text), $this->audioRate(), $this->audioConnected());
+        return $this->price('audio', 'audio.elevenlabs', null, 'characters', (float) mb_strlen($text), $this->priced('elevenlabs', 'eleven_multilingual_v2', 'characters', $this->audioRate()), $this->audioConnected());
     }
 
     /**
@@ -117,20 +118,33 @@ final readonly class StoryCostEstimator
     private function image(array $params): StoryCostEstimate
     {
         $count = max(1, (int) ($params['count'] ?? 1));
-        if (($params['provider'] ?? null) === 'xai') {
-            $model = is_string($params['model'] ?? null) && $params['model'] !== ''
-                ? $params['model']
-                : (string) config('ai.providers.xai.image_default_model', 'grok-imagine-image');
-            $table = config('story_cost.image.xai');
-            $rate = is_array($table) ? ($table[$model] ?? null) : null;
+        $step = is_string($params['step'] ?? null) && $params['step'] !== '' ? $params['step'] : 'character_image';
+        $provider = $this->imageProvider($params, $step);
+        if ($provider === null) {
+            $rate = config('story_cost.image.default');
             $rate = is_numeric($rate) ? (float) $rate : null;
 
-            return $this->price('reference_image', 'xai', $model, 'images', (float) $count, $rate, $this->xaiConnected());
+            return $this->price('reference_image', 'image.default', null, 'images', (float) $count, $rate, false);
         }
-        $rate = config('story_cost.image.default');
-        $rate = is_numeric($rate) ? (float) $rate : null;
+        $model = is_string($params['model'] ?? null) && $params['model'] !== ''
+            ? $params['model']
+            : (app(\App\Support\WorkStepResolver::class)->modelFor($step)
+                ?: (string) config('ai.providers.'.$provider.'.image_default_model', 'grok-imagine-image'));
+        $fallback = null;
+        if ($provider === 'xai') {
+            $table = config('story_cost.image.xai');
+            $fallback = is_array($table) && is_numeric($table[$model] ?? null) ? (float) $table[$model] : null;
+        }
 
-        return $this->price('reference_image', 'image.default', null, 'images', (float) $count, $rate, false);
+        return $this->price(
+            'reference_image',
+            $provider,
+            $model !== '' ? $model : null,
+            'images',
+            (float) $count,
+            $this->priced($provider, $model, 'images', $fallback),
+            $this->providerConnected($provider),
+        );
     }
 
     /**
@@ -142,14 +156,18 @@ final readonly class StoryCostEstimator
     {
         $seconds = max(0, $seconds);
         $video = $this->video($project, 'production_preview', StoryVideoCapability::TextToVideo, (float) $seconds, false);
+        $voiceLanguage = (string) config('story_voice.default_language', 'en');
+        $voiceXai = app(StoryVoiceProviderSelector::class)->providerFor($voiceLanguage) === 'xai';
         $voice = $this->price(
             'production_preview',
-            'audio.elevenlabs',
+            $voiceXai ? 'audio.xai' : 'audio.elevenlabs',
             null,
             'characters',
             (float) ($seconds * 15),
-            $this->audioRate(),
-            $this->audioConnected(),
+            $voiceXai
+                ? $this->priced('xai', 'tts', 'characters', $this->xaiAudioRate())
+                : $this->priced('elevenlabs', 'eleven_multilingual_v2', 'characters', $this->audioRate()),
+            $voiceXai ? $this->xaiConnected() : $this->audioConnected(),
         );
         $available = $video->available && $voice->available;
         $total = $available ? round((float) $video->amountUsd + (float) $voice->amountUsd, 4) : null;
@@ -193,14 +211,32 @@ final readonly class StoryCostEstimator
      */
     private function plan(array $params): StoryCostEstimate
     {
-        if (($params['provider'] ?? null) === 'xai') {
+        $provider = $this->textProvider($params);
+        if ($provider === 'xai') {
             return $this->xaiText($params);
         }
-        $rate = config('story_cost.text.per_1k_tokens');
-        $rate = is_numeric($rate) ? (float) $rate : null;
         $tokens = max(1, (int) ceil(mb_strlen((string) ($params['text'] ?? '')) / 4));
+        if ($provider === null) {
+            $rate = config('story_cost.text.per_1k_tokens');
+            $rate = is_numeric($rate) ? (float) $rate : null;
 
-        return $this->price('plan_generate', 'text', null, 'tokens', (float) $tokens, $rate, $rate !== null);
+            return $this->price('plan_generate', 'text', null, 'tokens', (float) $tokens, $rate, $rate !== null);
+        }
+        $model = is_string($params['model'] ?? null) && $params['model'] !== ''
+            ? $params['model']
+            : app(\App\Support\WorkStepResolver::class)->modelFor('text');
+        $fallback = config('story_cost.text.per_1k_tokens');
+        $fallback = is_numeric($fallback) ? (float) $fallback : null;
+
+        return $this->price(
+            'plan_generate',
+            $provider,
+            $model,
+            'tokens',
+            (float) $tokens,
+            $this->priced($provider, (string) $model, 'tokens', $fallback),
+            $this->providerConnected($provider),
+        );
     }
 
     /**
@@ -211,8 +247,13 @@ final readonly class StoryCostEstimator
      */
     private function xaiText(array $params): StoryCostEstimate
     {
-        $inputRate = config('story_cost.xai_text.input_per_1m');
-        $outputRate = config('story_cost.xai_text.output_per_1m');
+        $model = is_string($params['model'] ?? null) && $params['model'] !== ''
+            ? $params['model']
+            : (app(\App\Support\WorkStepResolver::class)->modelFor('text')
+                ?: (string) config('ai.providers.xai.default_model', 'grok-4.3'));
+        $book = app(StoryPriceBook::class);
+        $inputRate = $book->perMillion('xai', $model, 'input');
+        $outputRate = $book->perMillion('xai', $model, 'output');
         $inputTokens = max(1, (int) ceil(mb_strlen((string) ($params['text'] ?? '')) / 4));
         $outputTokens = max(0, (int) ($params['max_tokens'] ?? 0));
         $amount = null;
@@ -223,7 +264,7 @@ final readonly class StoryCostEstimator
         return $this->price(
             'plan_generate',
             'xai',
-            (string) config('ai.providers.xai.default_model', 'grok-4.3'),
+            $model,
             'tokens',
             (float) ($inputTokens + $outputTokens),
             null,
@@ -267,7 +308,7 @@ final readonly class StoryCostEstimator
     private function display(float $usd, string $currency): float
     {
         if (strtoupper($currency) === 'INR') {
-            return round($usd * (float) config('story_cost.fx.USD_INR', 94), 2);
+            return round($usd * app(StoryPriceBook::class)->usdInr(), 2);
         }
 
         return round($usd, 2);
@@ -277,11 +318,88 @@ final readonly class StoryCostEstimator
     {
         $video = config('story_cost.video');
         $table = is_array($video) ? ($video[$provider] ?? null) : null;
-        if (! is_array($table) || ! array_key_exists($model, $table) || ! is_numeric($table[$model])) {
-            return null;
+        $fallback = is_array($table) && is_numeric($table[$model] ?? null) ? (float) $table[$model] : null;
+
+        return $this->priced($provider, $model, 'seconds', $fallback);
+    }
+
+    private function priced(string $provider, string $model, string $unit, ?float $fallback): ?float
+    {
+        $book = app(StoryPriceBook::class)->perUnit($provider, $model, $unit);
+
+        return $book ?? $fallback;
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     */
+    private function textProvider(array $params): ?string
+    {
+        if (is_string($params['provider'] ?? null) && trim($params['provider']) !== '') {
+            return trim((string) $params['provider']);
+        }
+        $chosen = StoryRoleProvider::text(null);
+        if (is_string($chosen) && $chosen !== '') {
+            return $chosen;
         }
 
-        return (float) $table[$model];
+        return $this->soleEnabled(['openai', 'claude', 'gemini', 'openrouter', 'xai'], false);
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     */
+    private function imageProvider(array $params, string $step): ?string
+    {
+        if (is_string($params['provider'] ?? null) && trim($params['provider']) !== '') {
+            return trim((string) $params['provider']);
+        }
+        $chosen = StoryRoleProvider::image(null, $step);
+        if (is_string($chosen) && $chosen !== '') {
+            return $chosen;
+        }
+
+        return $this->soleEnabled(['openai', 'gemini', 'xai'], true);
+    }
+
+    /**
+     * @param  list<string>  $slugs
+     */
+    private function soleEnabled(array $slugs, bool $image): ?string
+    {
+        $found = [];
+        foreach ($slugs as $slug) {
+            $settings = config('ai.providers.'.$slug);
+            if (! is_array($settings) || ($settings['enabled'] ?? false) !== true) {
+                continue;
+            }
+            $key = $settings['api_key'] ?? null;
+            if (! is_string($key) || trim($key) === '') {
+                continue;
+            }
+            if ($image) {
+                $models = $settings['image_models'] ?? [];
+                if (! is_array($models) || $models === []) {
+                    continue;
+                }
+            }
+            $found[] = $slug;
+        }
+
+        return count($found) === 1 ? $found[0] : null;
+    }
+
+    private function providerConnected(string $provider): bool
+    {
+        $slug = str_contains($provider, '.') ? substr($provider, (int) strrpos($provider, '.') + 1) : $provider;
+        foreach (['ai.providers.'.$slug.'.api_key', 'story_video.live_providers.'.$slug.'.api_key'] as $path) {
+            $key = config($path);
+            if (is_string($key) && trim($key) !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function audioRate(): ?float

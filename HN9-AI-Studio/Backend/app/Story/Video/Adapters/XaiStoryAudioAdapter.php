@@ -165,7 +165,7 @@ final readonly class XaiStoryAudioAdapter implements LiveStoryVideoProviderAdapt
             throw StoryVideoEngineException::invalidInput('Write the words that should be spoken.');
         }
         $language = strtolower((string) ($request->metadata['voice_language'] ?? $request->metadata['story_language_code'] ?? $request->metadata['language'] ?? ''));
-        if ($language === 'gu' && ! app(StoryVoiceProviderSelector::class)->gujaratiExperimental()) {
+        if ($language === 'gu' && ! app(StoryVoiceProviderSelector::class)->xaiAllowedForGujarati()) {
             throw StoryVideoEngineException::invalidInput('Gujarati voice stays on ElevenLabs.');
         }
     }

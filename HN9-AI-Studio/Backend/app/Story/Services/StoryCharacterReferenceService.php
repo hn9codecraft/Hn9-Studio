@@ -93,8 +93,10 @@ final readonly class StoryCharacterReferenceService implements StoryCharacterRef
         $character = $this->requireEditableCharacter($project, $characterUuid);
         $prompt = $this->promptBuilder->build($character);
 
-        $provider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null);
-        $model = is_string($options['model'] ?? null) ? $options['model'] : null;
+        $provider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null, 'character_image');
+        $model = is_string($options['model'] ?? null) && $options['model'] !== ''
+            ? $options['model']
+            : app(\App\Support\WorkStepResolver::class)->modelFor('character_image');
 
         $request = new ImageRequest(
             prompt: $prompt,
@@ -144,7 +146,7 @@ final readonly class StoryCharacterReferenceService implements StoryCharacterRef
         }
 
         try {
-            return $this->references->create($character, [
+            $created = $this->references->create($character, [
                 'source' => StoryCharacterReferenceSource::Generated->value,
                 'role' => $this->resolveRole(is_string($options['role'] ?? null) ? $options['role'] : null)->value,
                 'version' => $this->references->nextVersion($character),
@@ -169,6 +171,21 @@ final readonly class StoryCharacterReferenceService implements StoryCharacterRef
                     'estimated_cost' => $result->estimatedCost,
                 ],
             ]);
+            app(\App\Services\StoryAiUsageRecorder::class)->record([
+                'project_id' => $project->id,
+                'story_workspace_id' => $character->story_workspace_id,
+                'step' => 'character_image',
+                'provider_slug' => (string) $result->providerKey,
+                'model' => $response->model ?? $model,
+                'unit_type' => 'images',
+                'units' => 1,
+                'status' => 'ok',
+                'estimated_usd' => is_numeric($result->estimatedCost ?? null) ? (float) $result->estimatedCost : null,
+                'source_type' => 'story_character_reference',
+                'source_id' => (string) $created->id,
+            ]);
+
+            return $created;
         } catch (Throwable $exception) {
             $this->store->delete($stored->disk, $stored->path);
             throw $exception;

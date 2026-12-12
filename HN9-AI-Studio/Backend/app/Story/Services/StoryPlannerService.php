@@ -156,7 +156,9 @@ final readonly class StoryPlannerService implements StoryPlannerServiceInterface
             'status' => StoryPlanStatus::Generating->value,
         ]);
 
-        $model = is_string($options['model'] ?? null) ? $options['model'] : null;
+        $model = is_string($options['model'] ?? null) && $options['model'] !== ''
+            ? $options['model']
+            : app(\App\Support\WorkStepResolver::class)->modelFor('text');
 
         $request = new TextRequest(
             prompt: $promptParts['prompt'],
@@ -184,7 +186,7 @@ final readonly class StoryPlannerService implements StoryPlannerServiceInterface
                 $durationPlan['segments'],
             );
 
-            return DB::transaction(function () use ($plan, $version, $normalized, $result, $response, $model, $durationPlan): StoryPlan {
+            $saved = DB::transaction(function () use ($plan, $version, $normalized, $result, $response, $model, $durationPlan): StoryPlan {
                 $completed = $this->versions->update($version, [
                     'status' => StoryPlanVersionStatus::Completed->value,
                     'master_story' => $normalized['master_story'],
@@ -212,6 +214,24 @@ final readonly class StoryPlannerService implements StoryPlannerServiceInterface
                     'current_version_id' => $completed->id,
                 ]);
             });
+            $usage = $response->usage;
+            app(\App\Services\StoryAiUsageRecorder::class)->record([
+                'project_id' => $project->id,
+                'story_workspace_id' => $plan->story_workspace_id,
+                'step' => 'text',
+                'provider_slug' => (string) $result->providerKey,
+                'model' => $response->model ?? $model,
+                'unit_type' => 'tokens',
+                'input_units' => $usage?->promptTokens ?? 0,
+                'output_units' => $usage?->completionTokens ?? 0,
+                'units' => $usage?->totalTokens ?? 0,
+                'status' => 'ok',
+                'estimated_usd' => is_numeric($result->estimatedCost ?? null) ? (float) $result->estimatedCost : null,
+                'source_type' => 'story_plan',
+                'source_id' => (string) $saved->current_version_id,
+            ]);
+
+            return $saved;
         } catch (StoryPlannerException $exception) {
             $this->markFailed($plan, $version, $exception->getMessage());
             $this->attempts->recordFailure($project, StoryGenerationAttemptRecorder::KIND_PLAN, 'text', $exception);

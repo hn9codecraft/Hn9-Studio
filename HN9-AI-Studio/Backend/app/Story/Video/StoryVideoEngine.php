@@ -216,7 +216,7 @@ final readonly class StoryVideoEngine implements StoryVideoEngineInterface
             }
         }
 
-        return DB::transaction(function () use ($project, $workspace, $request, $routing, $reelId, $sceneId) {
+        $stored = DB::transaction(function () use ($project, $workspace, $request, $routing, $reelId, $sceneId) {
             StoryWorkspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
             if ($request->idempotencyKey !== null && $request->idempotencyKey !== '') {
                 $existing = StoryVideoGenerationJob::query()
@@ -259,6 +259,11 @@ final readonly class StoryVideoEngine implements StoryVideoEngineInterface
 
             return ['job' => $job, 'created' => true];
         });
+        if (($stored['created'] ?? false) === true && ($stored['job'] ?? null) instanceof StoryVideoGenerationJob) {
+            app(\App\Services\StoryAiUsageRecorder::class)->fromVideoJob($stored['job']);
+        }
+
+        return $stored;
     }
 
     public function execute(StoryVideoCapability $capability, array $input = []): never
