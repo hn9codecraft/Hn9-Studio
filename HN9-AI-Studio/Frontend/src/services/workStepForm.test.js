@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedFor, gujaratiWarning, keyProblem, platformLabel, statusLabel } from './workStepForm.js';
+import { allowedFor, boxStatusLabel, gujaratiWarning, keyProblem, platformLabel, statusLabel } from './workStepForm.js';
 
 test('status labels use plain English', () => {
   assert.equal(statusLabel('none'), 'No key');
@@ -10,6 +10,15 @@ test('status labels use plain English', () => {
   assert.equal(statusLabel('rate_limited'), 'Could not reach');
   assert.equal(statusLabel('not_tested'), 'Not tested');
   assert.equal(statusLabel('not_verifiable'), 'Saved; checked on first generation');
+});
+
+test('a mismatched xAI key is not described as could not reach', () => {
+  assert.equal(
+    boxStatusLabel({ status: 'unreachable', format_message: 'This does not look like an xAI key.' }),
+    'This does not look like an xAI key.',
+  );
+  assert.equal(boxStatusLabel({ status: 'invalid_key', format_message: 'This does not look like an xAI key.' }), 'Key rejected');
+  assert.equal(boxStatusLabel({ status: 'unreachable' }), 'Could not reach');
 });
 
 test('Gujarati xAI is labelled experimental', () => {

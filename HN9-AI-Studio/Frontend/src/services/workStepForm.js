@@ -12,6 +12,16 @@ export function statusLabel(status) {
   return STATUS_LABELS[status] || 'Not tested';
 }
 
+/** A mismatched key replaces the generic "Could not reach" label. A rejected key stays "Key rejected". */
+export function boxStatusLabel(box) {
+  const format = box && typeof box.format_message === 'string' ? box.format_message.trim() : '';
+  if (format !== '' && box.status === 'unreachable') {
+    return format;
+  }
+
+  return statusLabel(box?.status);
+}
+
 export function platformLabel(step, provider, fallback = '') {
   if (step === 'voice_gu' && provider === 'xai') {
     return 'xAI (Experimental)';

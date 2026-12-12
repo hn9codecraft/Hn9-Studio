@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\AiWorkStepSetting;
 use App\Models\Project;
+use App\Models\User;
 use App\Story\Models\StoryReel;
 use App\Story\Models\StoryScene;
 use App\Story\Models\StoryWorkspace;
-use App\Models\User;
+use App\Support\WorkStepResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -94,6 +96,57 @@ final class XaiTtsTimingTest extends TestCase
 
         Http::assertSent(fn ($request): bool => str_contains($request->url(), 'api.elevenlabs.io'));
         Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'api.x.ai'));
+    }
+
+    public function test_a_voice_box_set_to_xai_sends_the_story_to_xai(): void
+    {
+        $this->enableElevenLabsSound();
+        $this->enableXai([
+            'story_voice.providers.en' => 'elevenlabs',
+            'story_voice.providers.hi' => 'elevenlabs',
+            'story_voice.providers.gu' => 'elevenlabs',
+            'story_voice.xai_gujarati_experimental' => false,
+            'ai.providers.xai.gujarati_experimental' => false,
+        ]);
+        foreach (['voice_en', 'voice_hi'] as $step) {
+            AiWorkStepSetting::query()->create([
+                'step' => $step,
+                'provider_slug' => 'xai',
+                'experimental' => false,
+            ]);
+        }
+        AiWorkStepSetting::query()->create([
+            'step' => 'voice_gu',
+            'provider_slug' => 'xai',
+            'experimental' => true,
+        ]);
+        app(WorkStepResolver::class)->forget();
+        Http::fake([
+            'https://api.x.ai/v1/tts' => Http::response([
+                'audio' => base64_encode('audio-bytes'),
+                'content_type' => 'audio/mpeg',
+            ]),
+            'https://api.elevenlabs.io/*' => Http::response('voice-bytes', 200, ['Content-Type' => 'audio/mpeg']),
+        ]);
+        [$user, $project, $scene] = $this->scene();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson($this->url($project, $scene), $this->body('en'))
+            ->assertCreated();
+        $this->actingAs($user, 'sanctum')
+            ->postJson($this->url($project, $scene), $this->body('hi', 'voice-key-hi'))
+            ->assertCreated();
+        $this->actingAs($user, 'sanctum')
+            ->postJson($this->url($project, $scene), $this->body('gu', 'voice-key-gu'))
+            ->assertCreated();
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.x.ai/v1/tts'
+            && ($request->data()['language'] ?? null) === 'en');
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.x.ai/v1/tts'
+            && ($request->data()['language'] ?? null) === 'hi');
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.x.ai/v1/tts'
+            && ($request->data()['language'] ?? null) === 'gu');
+        Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'elevenlabs'));
     }
 
     /**

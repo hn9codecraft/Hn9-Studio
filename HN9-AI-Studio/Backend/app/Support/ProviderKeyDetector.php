@@ -51,4 +51,60 @@ final class ProviderKeyDetector
 
         return null;
     }
+
+    /**
+     * Null when this platform has no confirmed prefix, or the key matches.
+     * A sentence when the owner picked a platform whose prefix we know and the key does not match.
+     */
+    public function formatMessage(string $provider, string $key): ?string
+    {
+        $key = trim($key);
+        if ($key === '' || ! $this->hasKnownFormat($provider) || $this->matches($provider, $key)) {
+            return null;
+        }
+        if ($provider === 'xai') {
+            return 'This does not look like an xAI key.';
+        }
+        $label = match ($provider) {
+            'openai' => 'OpenAI',
+            'claude' => 'Claude',
+            'gemini' => 'Gemini',
+            'openrouter' => 'OpenRouter',
+            default => $provider,
+        };
+        $article = preg_match('/^[aeiou]/i', $label) === 1 ? 'an' : 'a';
+
+        return 'This does not look like '.$article.' '.$label.' key.';
+    }
+
+    /**
+     * Extra sentence for a saved key that does not match a known prefix.
+     * Only xAI has a confirmed hint. Other platforms stay on the format sentence.
+     */
+    public function keyHint(string $provider, string $key): ?string
+    {
+        if ($provider !== 'xai' || $this->formatMessage($provider, $key) === null) {
+            return null;
+        }
+
+        return 'xAI API keys start with xai-';
+    }
+
+    private function hasKnownFormat(string $provider): bool
+    {
+        return in_array($provider, ['xai', 'claude', 'openrouter', 'gemini', 'openai'], true);
+    }
+
+    private function matches(string $provider, string $key): bool
+    {
+        return match ($provider) {
+            'xai' => str_starts_with($key, 'xai-'),
+            'claude' => str_starts_with($key, 'sk-ant-'),
+            'openrouter' => str_starts_with($key, 'sk-or-'),
+            'gemini' => str_starts_with($key, 'AIza'),
+            'openai' => str_starts_with($key, 'sk-proj-')
+                || (str_starts_with($key, 'sk-') && ! str_starts_with($key, 'sk-ant-') && ! str_starts_with($key, 'sk-or-')),
+            default => true,
+        };
+    }
 }

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Providers\AIServiceProvider;
 use App\Story\Contracts\StoryCapabilityRouterInterface;
 use App\Story\Contracts\StoryVideoEngineInterface;
+use App\Support\ProviderKeyDetector;
 use App\Support\RuntimeProviderCredentials;
 use App\Support\WorkStepResolver;
 use Database\Seeders\AiProviderSeeder;
@@ -184,6 +185,8 @@ final class ProviderCredentialService
             'last_tested_at' => isset($metadata['last_tested_at']) && is_string($metadata['last_tested_at']) ? $metadata['last_tested_at'] : null,
             'last_test_result' => isset($metadata['last_test_result']) && is_string($metadata['last_test_result']) ? $metadata['last_test_result'] : null,
             'settings' => $settings,
+            'format_message' => is_string($effective) ? app(ProviderKeyDetector::class)->formatMessage($slug, $effective) : null,
+            'key_hint' => is_string($effective) ? app(ProviderKeyDetector::class)->keyHint($slug, $effective) : null,
         ];
     }
 

@@ -64,6 +64,11 @@ final class WorkStepUsageTest extends TestCase
         $this->assertSame(['provider' => 'openai', 'ambiguous' => true], $detector->detect('sk-plain-test-key-1234'));
         $this->assertNull($detector->detect('rw-live-test-key-1234'));
         $this->assertNull($detector->detect('not-a-known-prefix-1234'));
+        $this->assertSame('This does not look like an xAI key.', $detector->formatMessage('xai', 'grok_saved_key_1234'));
+        $this->assertSame('xAI API keys start with xai-', $detector->keyHint('xai', 'grok_saved_key_1234'));
+        $this->assertNull($detector->formatMessage('xai', self::XAI));
+        $this->assertNull($detector->formatMessage('elevenlabs', 'rw-live-test-key-1234'));
+        $this->assertNull($detector->keyHint('runway', 'rw-live-test-key-1234'));
     }
 
     public function test_saving_an_xai_text_key_stores_it_once_tests_and_masks_it(): void
@@ -693,6 +698,58 @@ final class WorkStepUsageTest extends TestCase
     /**
      * @return array{0: array<string, mixed>, 1: \App\Story\Models\StoryProductionPlan, 2: \App\Story\Models\StoryProductionUnit}
      */
+    public function test_a_saved_xai_key_with_the_wrong_prefix_is_not_could_not_reach(): void
+    {
+        Http::fake([
+            'https://api.x.ai/*' => Http::response(['error' => 'bad'], 400),
+        ]);
+        $admin = User::factory()->admin()->create();
+        $bad = 'grok_saved_key_1234';
+        app(\App\Services\ProviderCredentialService::class)->setKey('xai', $bad, [], $admin);
+        $provider = \App\Models\AiProvider::query()->where('slug', 'xai')->first();
+        $provider->forceFill([
+            'metadata' => ['last_test_result' => 'unreachable', 'last_tested_at' => now()->toIso8601String()],
+        ])->save();
+        AiWorkStepSetting::query()->create([
+            'step' => 'voice_en',
+            'provider_slug' => 'xai',
+            'experimental' => false,
+        ]);
+
+        $boxes = collect($this->actingAs($admin, 'sanctum')->getJson('/api/v1/ai-work-steps')->assertOk()->json('data'));
+        $english = $boxes->firstWhere('step', 'voice_en');
+        $this->assertSame('unreachable', $english['status']);
+        $this->assertSame('This does not look like an xAI key.', $english['format_message']);
+        $this->assertSame('xAI API keys start with xai-', $english['key_hint']);
+        $this->assertSame('grok-tts', $english['model']);
+        $this->assertTrue($english['model_auto']);
+        $this->assertFalse($english['model_required']);
+        $this->assertStringNotContainsString($bad, json_encode($english));
+        Http::assertNothingSent();
+
+        $this->actingAs($admin, 'sanctum')->putJson('/api/v1/ai-work-steps/voice_hi', [
+            'provider' => 'xai',
+            'api_key' => $bad,
+        ])->assertStatus(422)
+            ->assertJsonPath('message', 'This does not look like an xAI key.')
+            ->assertJsonPath('context.hint', 'xAI API keys start with xai-');
+        $this->assertSame(0, AiWorkStepSetting::query()->where('step', 'voice_hi')->count());
+        Http::assertNothingSent();
+
+        $this->actingAs($admin, 'sanctum')->putJson('/api/v1/ai-work-steps/voice_gu', [
+            'provider' => 'xai',
+            'experimental' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.saved.status', 'invalid_key')
+            ->assertJsonPath('data.saved.message', 'The key was rejected.')
+            ->assertJsonPath('data.format_message', 'This does not look like an xAI key.')
+            ->assertJsonPath('data.key_hint', 'xAI API keys start with xai-')
+            ->assertJsonPath('data.model', 'grok-tts')
+            ->assertJsonPath('data.experimental', true)
+            ->assertJsonPath('data.status', 'invalid_key');
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://api.x.ai/v1/models');
+    }
+
     private function unitOf(int $seconds): array
     {
         $f = $this->productionFixture([$seconds]);

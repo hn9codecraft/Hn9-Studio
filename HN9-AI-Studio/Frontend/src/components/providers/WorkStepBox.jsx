@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { friendlyError } from '../../services/studioMessages';
 import { deleteWorkStep, saveWorkStep } from '../../services/workStepService';
-import { fieldKeyError, gujaratiWarning, keyToSend, platformLabel, statusLabel } from '../../services/workStepForm';
+import { boxStatusLabel, fieldKeyError, gujaratiWarning, keyToSend, platformLabel } from '../../services/workStepForm';
 import { BusyButton, StatusBadge } from '../studio/StudioUi';
 import SecretKeyInput from './SecretKeyInput';
 
@@ -56,7 +56,9 @@ export default function WorkStepBox({ box, onChanged }) {
       setNote(saved?.saved?.message || 'Saved.');
       onChanged?.(saved);
     } catch (err) {
-      setError(friendlyError(err, 'The key could not be saved.'));
+      const text = friendlyError(err, 'The key could not be saved.');
+      const hint = typeof err?.context?.hint === 'string' ? err.context.hint.trim() : '';
+      setError(hint !== '' && !text.includes(hint) ? `${text} ${hint}` : text);
     } finally {
       setBusy('');
     }
@@ -91,10 +93,12 @@ export default function WorkStepBox({ box, onChanged }) {
         </h3>
         <span className="d-flex align-items-center gap-2">
           {box.assignment === 'auto' ? <span className="tag-amber">Current</span> : null}
-          <StatusBadge tone={TONE[box.status] || 'neutral'}>{statusLabel(box.status)}</StatusBadge>
+          <StatusBadge tone={box.format_message && box.status === 'unreachable' ? 'danger' : (TONE[box.status] || 'neutral')}>{boxStatusLabel(box)}</StatusBadge>
         </span>
       </div>
       <p className="small text-secondary mb-2 mt-2">{box.description}</p>
+      {box.format_message && box.status !== 'unreachable' ? <p className="small text-danger mb-2">{box.format_message}</p> : null}
+      {box.key_hint ? <p className="small text-danger mb-2">{box.key_hint}</p> : null}
       {box.masked ? <p className="small mb-2">{box.masked}</p> : null}
       {box.model ? (
         <p className="small mb-2">

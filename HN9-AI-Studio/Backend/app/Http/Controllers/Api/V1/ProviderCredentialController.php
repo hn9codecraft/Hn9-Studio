@@ -65,11 +65,16 @@ class ProviderCredentialController extends Controller
             return ApiResponse::error($result['message'], 'provider_test_unsupported', 422);
         }
 
-        return ApiResponse::success([
+        $payload = [
             'slug' => $result['slug'],
             'result' => $result['result'],
             'message' => $result['message'],
             'credential' => $this->credentials->statusFor($slug),
-        ]);
+        ];
+        if (is_string($result['hint'] ?? null) && $result['hint'] !== '') {
+            $payload['hint'] = $result['hint'];
+        }
+
+        return ApiResponse::success($payload);
     }
 }

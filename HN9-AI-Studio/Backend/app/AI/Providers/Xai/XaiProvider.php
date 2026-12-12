@@ -20,6 +20,7 @@ use App\AI\Responses\TokenResponse;
 use App\AI\Responses\VideoResponse;
 use App\AI\Responses\VoiceResponse;
 use App\AI\Support\Capability;
+use App\Story\Support\StoryVoiceProviderSelector;
 use Throwable;
 
 final class XaiProvider extends AbstractProvider
@@ -91,10 +92,10 @@ final class XaiProvider extends AbstractProvider
     public function generateVoice(VoiceRequest $request): VoiceResponse
     {
         $language = $this->language($request);
-        if ($language === 'gu' && ! $this->xaiConfig->gujaratiExperimental) {
+        if ($language === 'gu' && ! app(StoryVoiceProviderSelector::class)->xaiAllowedForGujarati()) {
             throw ProviderApiException::forProvider(
                 XaiConfig::KEY,
-                'Gujarati voice stays on ElevenLabs unless the experimental flag is on.',
+                'Gujarati voice stays on ElevenLabs unless you choose xAI (Experimental) or turn the experimental flag on.',
             );
         }
 

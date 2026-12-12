@@ -58,6 +58,12 @@ final class AiWorkStepService
         $slug = $this->resolveSlug($step, $chosen, $apiKey);
 
         if ($apiKey !== null) {
+            $format = $this->detector->formatMessage($slug, $apiKey);
+            if ($format !== null) {
+                throw new WorkStepException($format, 'work_step_key_format', 422, array_filter([
+                    'hint' => $this->detector->keyHint($slug, $apiKey),
+                ]));
+            }
             try {
                 $this->credentials->assertKey($apiKey);
             } catch (\InvalidArgumentException $exception) {
@@ -169,6 +175,8 @@ final class AiWorkStepService
         $source = is_array($credential) ? (string) ($credential['source'] ?? 'none') : 'none';
         $configured = is_array($credential) && ($credential['configured'] ?? false) === true;
         $result = is_array($credential) ? ($credential['last_test_result'] ?? null) : null;
+        $formatMessage = is_array($credential) && is_string($credential['format_message'] ?? null) ? $credential['format_message'] : null;
+        $keyHint = is_array($credential) && is_string($credential['key_hint'] ?? null) ? $credential['key_hint'] : null;
         $status = $this->status($configured, is_string($result) ? $result : null);
         $storedModel = $row instanceof AiWorkStepSetting ? $this->nullableString($row->model) : null;
         $autoModel = is_string($slug) ? $this->catalog->defaultModel($step, $slug) : null;
@@ -199,6 +207,8 @@ final class AiWorkStepService
             'configured' => $configured,
             'masked' => is_array($credential) ? ($credential['masked'] ?? null) : null,
             'status' => $status,
+            'format_message' => $formatMessage,
+            'key_hint' => $keyHint,
             'last_tested_at' => is_array($credential) && is_string($credential['last_tested_at'] ?? null) ? $credential['last_tested_at'] : null,
             'model' => $model,
             'model_auto' => $storedModel === null && $model !== null,

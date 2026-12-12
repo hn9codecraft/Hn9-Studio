@@ -13,6 +13,8 @@ declare(strict_types=1);
  *   (already the defaults in config/ai.php and config/story_video.php)
  * - Runway gen4.5, Luma ray-3.2, Seedance dreamina-seedance-2-0-260128: config/story_video.php
  * - ElevenLabs eleven_multilingual_v2 and eleven_v3: config/story_voice.php
+ * - xAI voice grok-tts: the id StoryServiceProvider passes to the xAI sound adapter and
+ *   XaiResponseNormalizer records. The TTS request sends voice_id and language, not a model field.
  * Claude and OpenRouter have no single stable default in this codebase, so the model stays empty.
  * Gemini image model ids move with the Gemini image guide; the box asks for the id.
  */
@@ -72,7 +74,7 @@ return [
             'voice' => true,
             'providers' => [
                 'elevenlabs' => ['label' => 'ElevenLabs', 'experimental' => false, 'model' => 'eleven_multilingual_v2'],
-                'xai' => ['label' => 'xAI', 'experimental' => false, 'model' => null],
+                'xai' => ['label' => 'xAI', 'experimental' => false, 'model' => 'grok-tts'],
             ],
         ],
         'voice_hi' => [
@@ -82,7 +84,7 @@ return [
             'voice' => true,
             'providers' => [
                 'elevenlabs' => ['label' => 'ElevenLabs', 'experimental' => false, 'model' => 'eleven_multilingual_v2'],
-                'xai' => ['label' => 'xAI', 'experimental' => false, 'model' => null],
+                'xai' => ['label' => 'xAI', 'experimental' => false, 'model' => 'grok-tts'],
             ],
         ],
         'voice_gu' => [
@@ -92,7 +94,7 @@ return [
             'voice' => true,
             'providers' => [
                 'elevenlabs' => ['label' => 'ElevenLabs', 'experimental' => false, 'model' => 'eleven_v3'],
-                'xai' => ['label' => 'xAI (Experimental)', 'experimental' => true, 'model' => null],
+                'xai' => ['label' => 'xAI (Experimental)', 'experimental' => true, 'model' => 'grok-tts'],
             ],
         ],
     ],
