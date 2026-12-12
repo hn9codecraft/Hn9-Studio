@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { budgetBadgeText } from '../../services/budgetFormat';
 import { getStoryCostSummary, getStoryProjectRevision } from '../../services/storyService';
 import { useStudio } from './StudioContext';
 import { BusyButton } from './StudioUi';
@@ -53,13 +54,10 @@ export function SpendChip() {
   }, [projectId, revision]);
 
   if (!summary) return null;
-  const symbol = summary.display_currency === 'INR' ? '₹' : '$';
-  const spent = Number(summary.display_currency === 'INR' ? summary.spent_total_display : summary.spent_total_usd || 0).toFixed(2);
-  const budget = summary.budget?.amount != null ? `${symbol}${Number(summary.budget.amount).toFixed(2)}` : null;
 
   return (
     <span className="badge text-bg-light border" title="Estimated and reported spend for this project">
-      {budget ? `Spent ${symbol}${spent} / ${budget}` : 'No budget set'}
+      {budgetBadgeText(summary)}
     </span>
   );
 }

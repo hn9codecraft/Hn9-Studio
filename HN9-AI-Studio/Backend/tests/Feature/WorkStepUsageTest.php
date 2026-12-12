@@ -750,6 +750,66 @@ final class WorkStepUsageTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->url() === 'https://api.x.ai/v1/models');
     }
 
+    public function test_a_zero_cost_grok_plan_row_is_priced_from_the_actual_tokens(): void
+    {
+        config([
+            'story_cost.xai_text.input_per_1m' => 1.25,
+            'story_cost.xai_text.output_per_1m' => 2.50,
+        ]);
+        $admin = User::factory()->admin()->create();
+        $project = \App\Models\Project::factory()->for($admin)->create();
+        $expected = round(round((3652 / 1_000_000) * 1.25, 6) + round((1539 / 1_000_000) * 2.50, 6), 6);
+        StoryAiUsageEvent::query()->create([
+            'project_id' => $project->id,
+            'step' => 'text',
+            'action' => 'generate',
+            'provider_slug' => 'xai',
+            'model' => 'grok-4.3',
+            'unit_type' => 'tokens',
+            'input_units' => 3652,
+            'output_units' => 1539,
+            'units' => 5191,
+            'status' => 'ok',
+            'estimated_usd' => 0,
+            'source_type' => 'story_plan',
+            'source_id' => 'plan-zero',
+            'occurred_at' => Carbon::now('Asia/Kolkata'),
+        ]);
+
+        $day = Carbon::now('Asia/Kolkata')->toDateString();
+        $report = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/ai-usage?from='.$day.'&to='.$day.'&step=text')
+            ->assertOk()
+            ->json('data');
+        $this->assertEqualsWithDelta($expected, $report['summary']['spent_usd'], 0.0000001);
+        $call = $report['projects']['items'][0]['calls'][0];
+        $this->assertSame('grok-4.3', $call['model']);
+        $this->assertSame(3652, (int) $call['input_tokens']);
+        $this->assertSame(1539, (int) $call['output_tokens']);
+        $this->assertEqualsWithDelta($expected, $call['total_cost_usd'], 0.0000001);
+        $this->assertSame('0.000000', StoryAiUsageEvent::query()->where('source_id', 'plan-zero')->value('estimated_usd'));
+
+        app(StoryAiUsageRecorder::class)->record([
+            'project_id' => $project->id,
+            'step' => 'text',
+            'provider_slug' => 'xai',
+            'model' => 'grok-4.3',
+            'unit_type' => 'tokens',
+            'input_units' => 3652,
+            'output_units' => 1539,
+            'units' => 5191,
+            'status' => 'ok',
+            'estimated_usd' => 0,
+            'source_type' => 'story_plan',
+            'source_id' => 'plan-logged',
+        ]);
+        $this->assertEqualsWithDelta(
+            $expected,
+            (float) StoryAiUsageEvent::query()->where('source_id', 'plan-logged')->value('estimated_usd'),
+            0.0000001,
+        );
+    }
+
     private function unitOf(int $seconds): array
     {
         $f = $this->productionFixture([$seconds]);

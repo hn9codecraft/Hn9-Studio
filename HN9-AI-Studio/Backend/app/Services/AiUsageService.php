@@ -741,14 +741,26 @@ final class AiUsageService
 
     private function spentAmount(StoryAiUsageEvent $row): ?float
     {
-        if (is_numeric($row->reported_usd)) {
+        if (is_numeric($row->reported_usd) && (float) $row->reported_usd > 0) {
             return (float) $row->reported_usd;
         }
-        if (is_numeric($row->estimated_usd)) {
-            return (float) $row->estimated_usd;
+        $stored = is_numeric($row->estimated_usd) ? (float) $row->estimated_usd : null;
+        if ($stored !== null && $stored > 0) {
+            return $stored;
+        }
+        if ((string) $row->unit_type === 'tokens' && in_array((string) $row->status, ['ok', 'sent'], true)) {
+            $repriced = $this->prices->tokenCost(
+                (string) $row->provider_slug,
+                is_string($row->model) ? $row->model : null,
+                (float) $row->input_units,
+                (float) $row->output_units,
+            );
+            if ($repriced !== null && $repriced > 0) {
+                return $repriced;
+            }
         }
 
-        return null;
+        return $stored;
     }
 
     private function date(mixed $value): ?string

@@ -66,6 +66,26 @@ final class StoryPriceBook
         return $this->configAmount($provider, $model, $unit);
     }
 
+    /**
+     * Cost of one logged call from the rates above.
+     * Token rows use the actual input and output counts. A stored 0 is not a price.
+     */
+    public function tokenCost(string $provider, ?string $model, float $inputUnits, float $outputUnits): ?float
+    {
+        if (! is_string($model) || trim($model) === '') {
+            return null;
+        }
+        $inputRate = $this->perMillion($provider, $model, 'input');
+        $outputRate = $this->perMillion($provider, $model, 'output');
+        if (! is_numeric($inputRate) && ! is_numeric($outputRate)) {
+            return null;
+        }
+        $input = is_numeric($inputRate) ? round(($inputUnits / 1_000_000) * (float) $inputRate, 6) : 0.0;
+        $output = is_numeric($outputRate) ? round(($outputUnits / 1_000_000) * (float) $outputRate, 6) : 0.0;
+
+        return round($input + $output, 6);
+    }
+
     public function perMillion(string $provider, string $model, string $side): ?float
     {
         $provider = $this->slug($provider);

@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\StoryAiUsageEvent;
 use App\Story\Models\StoryVideoGenerationJob;
+use App\Story\Services\StoryPriceBook;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
@@ -42,7 +43,7 @@ final class StoryAiUsageRecorder
                 'units' => $attributes['units'] ?? 0,
                 'status' => (string) ($attributes['status'] ?? 'ok'),
                 'duration_ms' => isset($attributes['duration_ms']) && is_numeric($attributes['duration_ms']) ? (int) $attributes['duration_ms'] : null,
-                'estimated_usd' => $attributes['estimated_usd'] ?? null,
+                'estimated_usd' => $this->priced($attributes, $attributes['estimated_usd'] ?? null),
                 'reported_usd' => $attributes['reported_usd'] ?? null,
                 'source_type' => $sourceType,
                 'source_id' => $sourceId,
@@ -106,6 +107,33 @@ final class StoryAiUsageRecorder
             'source_id' => (string) $job->id,
             'occurred_at' => $job->created_at ?? now(),
         ]);
+    }
+
+    /**
+     * The dispatcher stores a routing estimate, and xAI's adapter price map is empty,
+     * so grok-4.3 arrives here as 0. Price the actual token counts from the book instead.
+     */
+    private function priced(array $attributes, mixed $given): mixed
+    {
+        $amount = is_numeric($given) ? (float) $given : null;
+        if ($amount !== null && $amount > 0) {
+            return $amount;
+        }
+        if (! in_array((string) ($attributes['status'] ?? 'ok'), ['ok', 'sent'], true)) {
+            return $amount;
+        }
+        if ((string) ($attributes['unit_type'] ?? '') !== 'tokens') {
+            return $amount;
+        }
+        $model = $this->stringOrNull($attributes['model'] ?? null);
+        $cost = app(StoryPriceBook::class)->tokenCost(
+            $this->slug((string) ($attributes['provider_slug'] ?? '')),
+            $model,
+            (float) ($attributes['input_units'] ?? 0),
+            (float) ($attributes['output_units'] ?? 0),
+        );
+
+        return $cost !== null && $cost > 0 ? $cost : $amount;
     }
 
     private function jobStatus(string $status): string

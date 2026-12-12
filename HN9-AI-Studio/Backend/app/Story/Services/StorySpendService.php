@@ -112,6 +112,7 @@ final readonly class StorySpendService
                 'amount' => $budgetAmount,
                 'currency' => $budgetCurrency,
                 'amount_usd' => $budgetUsd,
+                'amount_display' => $budgetUsd === null ? null : $this->display($budgetUsd, $display),
             ],
             'spent_reported_usd' => $reported,
             'spent_estimated_usd' => $estimated,
