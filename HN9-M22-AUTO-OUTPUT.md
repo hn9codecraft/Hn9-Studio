@@ -5,7 +5,11 @@ Started: 2026-12-12
 Completed: 2026-12-12
 STATUS: PASS — NOT MERGED
 
-This cloud run was told not to merge into main and not to push main. The branch is ready for the owner to test on his PC first.
+Follow-up after the owner's PC test (same branch, not merged): the Usage page now follows the AI-Speech layout, including a Per Project section with step chips and Show Calls. AI services cards sit three across on a desktop. A design system (tokens, section cards, stat tiles, chips, badges) is applied to the shell, AI services, and Usage. Navy and gold stay the brand; step and status colours are the soft tints from the reference.
+
+New migration: `2026_12_12_000005_add_call_detail_to_story_ai_usage_events.php` (action, cached units, reasoning units, duration). Run `php artisan migrate` again.
+
+Tests after this follow-up: 1149 passed, 2 skipped, 18302 assertions. `npm run build` passed. Node tests: 21 passed. No new Composer or npm packages. No real provider calls.
 
 #### HUMAN SUMMARY
 

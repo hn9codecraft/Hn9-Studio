@@ -80,7 +80,7 @@ export default function WorkStepBox({ box, onChanged }) {
   }
 
   return (
-    <article className="border rounded p-3" aria-labelledby={`work-${box.step}`}>
+    <article className={`work-step-card work-step-card--${box.step}`} aria-labelledby={`work-${box.step}`}>
       <div className="d-flex flex-wrap justify-content-between gap-2">
         <h3 className="h6 mb-0" id={`work-${box.step}`}>
           {box.label}

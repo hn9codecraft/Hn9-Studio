@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\StoryAiUsageEvent;
 use App\Story\Models\StoryUsageLedgerEntry;
 use App\Story\Models\StoryVideoGenerationJob;
+use App\Story\Models\StoryWorkspace;
 use App\Story\Services\StoryPriceBook;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -39,17 +40,30 @@ final class AiUsageService
         $step = $this->text($filters['step'] ?? null);
         $provider = $this->text($filters['provider'] ?? null);
         $projectUuid = $this->text($filters['project'] ?? null);
+        $search = $this->text($filters['q'] ?? null);
         $page = max(1, (int) ($filters['page'] ?? 1));
-        $perPage = min(50, max(1, (int) ($filters['per_page'] ?? 10)));
+        $perPage = min(50, max(1, (int) ($filters['per_page'] ?? ($filters['perPage'] ?? 10))));
 
         $projectId = null;
         if ($projectUuid !== null) {
             $projectId = Project::query()->where('uuid', $projectUuid)->value('id');
             $projectId = is_numeric($projectId) ? (int) $projectId : 0;
         }
+        $searchIds = null;
+        if ($search !== null) {
+            $like = '%'.addcslashes($search, '%_\\').'%';
+            $searchIds = Project::query()
+                ->where(function ($inner) use ($like): void {
+                    $inner->where('name', 'like', $like)->orWhere('slug', 'like', $like);
+                })
+                ->pluck('id')
+                ->all();
+        }
 
         $query = StoryAiUsageEvent::query()->whereBetween('occurred_at', [$from, $to]);
-        if ($step !== null) {
+        if ($step === 'voice') {
+            $query->where('step', 'like', 'voice_%');
+        } elseif ($step !== null) {
             $query->where('step', $step);
         }
         if ($provider !== null) {
@@ -58,10 +72,14 @@ final class AiUsageService
         if ($projectId !== null) {
             $query->where('project_id', $projectId);
         }
+        if (is_array($searchIds)) {
+            $query->whereIn('project_id', $searchIds === [] ? [0] : $searchIds);
+        }
         $events = $query->orderBy('occurred_at')->orderBy('id')->get();
         $rows = $events->concat($this->historicalVideo($from, $to, $events, $step, $provider, $projectId))->values();
 
         $summary = $this->summary($rows);
+        $summary['projects'] = $rows->pluck('project_id')->filter()->unique()->count();
         $byStep = $this->grouped($rows, 'step');
         $byProvider = $this->grouped($rows, 'provider_slug');
         $spent = (float) $summary['spent_usd'];
@@ -77,9 +95,12 @@ final class AiUsageService
             'to' => $toDate,
             'timezone' => self::TZ,
             'history_note' => 'Text, image, and voice history starts with this update. Older video spend is included when it was already on the ledger.',
+            'has_any' => StoryAiUsageEvent::query()->exists() || StoryUsageLedgerEntry::query()->exists(),
             'summary' => $summary,
             'by_step' => $byStep,
+            'by_step_detail' => $this->stepDetails($rows),
             'by_provider' => $byProvider,
+            'providers' => $rows->pluck('provider_slug')->unique()->filter()->values()->all(),
             'projects' => $this->projects($rows, $page, $perPage),
             'days' => $this->days($rows, $fromDate, $toDate),
             'prices' => $this->priceRows(),
@@ -270,19 +291,41 @@ final class AiUsageService
         $grouped = $rows->groupBy(static fn (StoryAiUsageEvent $row): string => (string) ($row->project_id ?? 0));
         $ids = $grouped->keys()->map(static fn (string $id): int => (int) $id)->filter(static fn (int $id): bool => $id > 0)->all();
         $projects = Project::query()->whereIn('id', $ids)->get()->keyBy('id');
+        $languages = $this->languages($ids);
         $items = [];
         foreach ($grouped as $id => $calls) {
             $project = $projects->get((int) $id);
-            $totals = $this->summary($calls);
+            $calls = $calls->sortByDesc(fn (StoryAiUsageEvent $row): int => $row->occurred_at?->getTimestamp() ?? 0)->values();
+            $latest = $calls->first();
+            $presented = $calls->map(fn (StoryAiUsageEvent $row): array => $this->call($row))->values();
+            $code = $languages[(int) $id] ?? null;
             $items[] = [
+                'sort' => $latest?->occurred_at?->getTimestamp() ?? 0,
                 'project' => [
                     'id' => $project instanceof Project ? $project->uuid : null,
                     'name' => $project instanceof Project ? $project->name : 'No project',
+                    'number' => $project instanceof Project && is_string($project->slug) && $project->slug !== '' ? $project->slug : null,
+                    'date' => $latest?->occurred_at?->copy()->timezone(self::TZ)->toDateString(),
+                    'language' => $code,
+                    'language_label' => $this->languageLabel($code),
                 ],
-                'totals' => $totals,
-                'calls' => $calls->map(fn (StoryAiUsageEvent $row): array => $this->call($row))->values()->all(),
+                'steps' => [
+                    'text' => $this->chips($calls, 'text'),
+                    'character_image' => $this->chips($calls, 'character_image'),
+                    'style_image' => $this->chips($calls, 'style_image'),
+                    'video' => $this->chips($calls, 'video'),
+                    'voice' => $this->chips($calls, 'voice'),
+                ],
+                'totals' => $this->summary($calls),
+                'call_totals' => $this->callTotals($presented),
+                'calls' => $presented->all(),
             ];
         }
+        usort($items, static fn (array $left, array $right): int => $right['sort'] <=> $left['sort']);
+        foreach ($items as &$item) {
+            unset($item['sort']);
+        }
+        unset($item);
         $total = count($items);
         $slice = array_slice($items, ($page - 1) * $perPage, $perPage);
 
@@ -299,19 +342,268 @@ final class AiUsageService
      */
     private function call(StoryAiUsageEvent $row): array
     {
+        $costs = $this->splitCost($row);
+        $rate = $this->prices->usdInr();
+        $input = (float) $row->input_units;
+        $output = (float) $row->output_units;
+
         return [
-            'id' => $row->uuid,
+            'id' => $row->uuid ?: ('event-'.$row->id),
             'step' => $row->step,
+            'step_label' => $this->stepLabel($row->step),
+            'action' => $row->action ?: 'generate',
+            'action_label' => $this->actionLabel($row->action ?: ($row->status === 'queued' ? 'queue' : 'generate')),
             'provider' => $row->provider_slug,
+            'provider_label' => $this->providerLabel($row->provider_slug),
             'model' => $row->model,
             'unit_type' => $row->unit_type,
             'units' => (float) $row->units,
+            'input_tokens' => $row->unit_type === 'tokens' ? $input : null,
+            'output_tokens' => $row->unit_type === 'tokens' ? $output : null,
+            'cached_tokens' => $row->cached_units !== null ? (float) $row->cached_units : null,
+            'reasoning_tokens' => $row->reasoning_units !== null ? (float) $row->reasoning_units : null,
             'status' => $row->status,
+            'duration_ms' => $row->duration_ms,
+            'input_cost_usd' => $costs['input'],
+            'output_cost_usd' => $costs['output'],
+            'total_cost_usd' => $costs['total'],
+            'input_cost_inr' => $costs['input'] === null ? null : round($costs['input'] * $rate, 2),
+            'output_cost_inr' => $costs['output'] === null ? null : round($costs['output'] * $rate, 2),
+            'total_cost_inr' => $costs['total'] === null ? null : round($costs['total'] * $rate, 2),
+            'cost_known' => $costs['total'] !== null,
             'estimated_usd' => is_numeric($row->estimated_usd) ? (float) $row->estimated_usd : null,
             'reported_usd' => is_numeric($row->reported_usd) ? (float) $row->reported_usd : null,
             'occurred_at' => $row->occurred_at?->toIso8601String(),
             'day' => $row->occurred_at?->copy()->timezone(self::TZ)->toDateString(),
         ];
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return array<int, string>
+     */
+    private function languages(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $map = [];
+        $workspaces = StoryWorkspace::query()->with('bible')->whereIn('project_id', $ids)->get();
+        foreach ($workspaces as $workspace) {
+            $code = $workspace->bible?->language;
+            if (is_string($code) && trim($code) !== '') {
+                $map[(int) $workspace->project_id] = strtolower(trim($code));
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  Collection<int, StoryAiUsageEvent>  $calls
+     * @return list<array<string, mixed>>
+     */
+    private function chips(Collection $calls, string $family): array
+    {
+        $groups = [];
+        foreach ($calls as $row) {
+            if ($this->family($row->step) !== $family) {
+                continue;
+            }
+            $key = $row->provider_slug.'|'.(string) $row->model;
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'provider' => $row->provider_slug,
+                    'label' => $this->providerLabel($row->provider_slug),
+                    'model' => $row->model,
+                    'tokens' => 0.0,
+                    'units' => 0.0,
+                    'unit_type' => $row->unit_type,
+                    'amount_usd' => 0.0,
+                    'priced' => false,
+                ];
+            }
+            $groups[$key]['tokens'] += (float) $row->input_units + (float) $row->output_units;
+            $groups[$key]['units'] += (float) $row->units;
+            $spent = $this->spentAmount($row);
+            if ($spent !== null && in_array($row->status, ['ok', 'sent'], true)) {
+                $groups[$key]['amount_usd'] += $spent;
+                $groups[$key]['priced'] = true;
+            }
+        }
+        $rate = $this->prices->usdInr();
+
+        return array_values(array_map(static function (array $chip) use ($rate): array {
+            $chip['tokens'] = (int) round($chip['tokens']);
+            $chip['units'] = round($chip['units'], 4);
+            $chip['amount_usd'] = $chip['priced'] ? round($chip['amount_usd'], 6) : null;
+            $chip['amount_inr'] = $chip['amount_usd'] === null ? null : round($chip['amount_usd'] * $rate, 2);
+
+            return $chip;
+        }, $groups));
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $calls
+     * @return array<string, mixed>
+     */
+    private function callTotals(Collection $calls): array
+    {
+        $inputTokens = 0.0;
+        $outputTokens = 0.0;
+        $input = 0.0;
+        $output = 0.0;
+        $total = 0.0;
+        $known = false;
+        foreach ($calls as $call) {
+            $inputTokens += (float) ($call['input_tokens'] ?? 0);
+            $outputTokens += (float) ($call['output_tokens'] ?? 0);
+            if (($call['total_cost_inr'] ?? null) !== null && in_array($call['status'], ['ok', 'sent'], true)) {
+                $known = true;
+                $input += (float) ($call['input_cost_inr'] ?? 0);
+                $output += (float) ($call['output_cost_inr'] ?? 0);
+                $total += (float) $call['total_cost_inr'];
+            }
+        }
+
+        return [
+            'input_tokens' => (int) round($inputTokens),
+            'output_tokens' => (int) round($outputTokens),
+            'input_cost_inr' => $known ? round($input, 2) : null,
+            'output_cost_inr' => $known ? round($output, 2) : null,
+            'total_cost_inr' => $known ? round($total, 2) : null,
+        ];
+    }
+
+    /**
+     * @return array{input: float|null, output: float|null, total: float|null}
+     */
+    private function splitCost(StoryAiUsageEvent $row): array
+    {
+        $total = $this->spentAmount($row);
+        $input = null;
+        $output = null;
+        if ($row->unit_type === 'tokens' && is_string($row->model) && $row->model !== '') {
+            $inRate = $this->prices->perMillion($row->provider_slug, $row->model, 'input');
+            $outRate = $this->prices->perMillion($row->provider_slug, $row->model, 'output');
+            if (is_numeric($inRate)) {
+                $input = round(((float) $row->input_units / 1_000_000) * (float) $inRate, 6);
+            }
+            if (is_numeric($outRate)) {
+                $output = round(((float) $row->output_units / 1_000_000) * (float) $outRate, 6);
+            }
+            if ($total === null && ($input !== null || $output !== null)) {
+                $total = round(($input ?? 0) + ($output ?? 0), 6);
+            }
+        }
+        if ($total === null && $row->unit_type !== 'tokens' && is_string($row->model) && $row->model !== '') {
+            $per = $this->prices->perUnit($row->provider_slug, $row->model, (string) $row->unit_type);
+            if (is_numeric($per)) {
+                $total = round((float) $per * (float) $row->units, 6);
+            }
+        }
+
+        return ['input' => $input, 'output' => $output, 'total' => $total];
+    }
+
+    /**
+     * @param  Collection<int, StoryAiUsageEvent>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function stepDetails(Collection $rows): array
+    {
+        $groups = [];
+        foreach ($rows as $row) {
+            $key = $row->step.'|'.$row->provider_slug.'|'.(string) $row->model;
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'step' => $row->step,
+                    'step_label' => $this->stepLabel($row->step),
+                    'provider' => $row->provider_slug,
+                    'provider_label' => $this->providerLabel($row->provider_slug),
+                    'model' => $row->model,
+                    'calls' => 0,
+                    'tokens' => 0.0,
+                    'spent_usd' => 0.0,
+                    'priced' => false,
+                ];
+            }
+            $groups[$key]['calls']++;
+            $groups[$key]['tokens'] += (float) $row->input_units + (float) $row->output_units;
+            $spent = $this->spentAmount($row);
+            if ($spent !== null && in_array($row->status, ['ok', 'sent'], true)) {
+                $groups[$key]['spent_usd'] += $spent;
+                $groups[$key]['priced'] = true;
+            }
+        }
+        $rate = $this->prices->usdInr();
+
+        return array_values(array_map(static function (array $row) use ($rate): array {
+            $row['tokens'] = (int) round($row['tokens']);
+            $row['cost_inr'] = $row['priced'] ? round($row['spent_usd'] * $rate, 2) : null;
+            $row['spent_usd'] = $row['priced'] ? round($row['spent_usd'], 6) : null;
+            unset($row['priced']);
+
+            return $row;
+        }, $groups));
+    }
+
+    private function family(string $step): string
+    {
+        return str_starts_with($step, 'voice_') ? 'voice' : $step;
+    }
+
+    private function stepLabel(string $step): string
+    {
+        return match ($step) {
+            'text' => 'Text / Plan',
+            'character_image' => 'Character images',
+            'style_image' => 'Style images',
+            'video' => 'Video',
+            'voice_en' => 'Voice English',
+            'voice_hi' => 'Voice Hindi',
+            'voice_gu' => 'Voice Gujarati',
+            default => str_starts_with($step, 'voice_') ? 'Voice' : $step,
+        };
+    }
+
+    private function actionLabel(string $action): string
+    {
+        return match ($action) {
+            'queue' => 'Queued',
+            'generate' => 'Generate',
+            default => ucfirst($action),
+        };
+    }
+
+    private function providerLabel(string $slug): string
+    {
+        $slug = str_starts_with($slug, 'video.') ? substr($slug, 6) : $slug;
+        $slug = str_starts_with($slug, 'audio.') ? substr($slug, 6) : $slug;
+
+        return match ($slug) {
+            'xai' => 'xAI',
+            'openai' => 'OpenAI',
+            'gemini' => 'Gemini',
+            'claude' => 'Claude',
+            'openrouter' => 'OpenRouter',
+            'elevenlabs' => 'ElevenLabs',
+            'runway' => 'Runway',
+            'luma' => 'Luma',
+            'seedance' => 'Seedance',
+            default => ucfirst($slug),
+        };
+    }
+
+    private function languageLabel(?string $code): string
+    {
+        return match ($code) {
+            'en' => 'English',
+            'hi' => 'Hindi',
+            'gu' => 'Gujarati',
+            null, '' => '—',
+            default => strtoupper($code),
+        };
     }
 
     /**
@@ -324,7 +616,7 @@ final class AiUsageService
         $cursor = Carbon::parse($fromDate, self::TZ)->startOfDay();
         $end = Carbon::parse($toDate, self::TZ)->startOfDay();
         while ($cursor->lte($end)) {
-            $buckets[$cursor->toDateString()] = ['day' => $cursor->toDateString(), 'cost_usd' => 0.0, 'units' => 0.0, 'calls' => 0];
+            $buckets[$cursor->toDateString()] = ['day' => $cursor->toDateString(), 'cost_usd' => 0.0, 'units' => 0.0, 'tokens' => 0.0, 'calls' => 0];
             $cursor->addDay();
         }
         foreach ($rows as $row) {
@@ -334,6 +626,7 @@ final class AiUsageService
             }
             $buckets[$day]['calls']++;
             $buckets[$day]['units'] += (float) $row->units;
+            $buckets[$day]['tokens'] += (float) $row->input_units + (float) $row->output_units;
             $spent = $this->spentAmount($row);
             if ($spent !== null && in_array($row->status, ['ok', 'sent'], true)) {
                 $buckets[$day]['cost_usd'] += $spent;
@@ -343,6 +636,7 @@ final class AiUsageService
         return array_values(array_map(static function (array $bucket): array {
             $bucket['cost_usd'] = round($bucket['cost_usd'], 6);
             $bucket['units'] = round($bucket['units'], 4);
+            $bucket['tokens'] = (int) round($bucket['tokens']);
 
             return $bucket;
         }, $buckets));

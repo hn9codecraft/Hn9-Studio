@@ -12,6 +12,7 @@ import VideoStudio from '../../components/videos/VideoStudio';
 import FinalAssetsStudio from '../../components/exports/FinalAssetsStudio';
 import AlertMessage from '../../components/ui/AlertMessage';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import { useAuth } from '../../contexts/AuthContext';
 import { ApiError } from '../../services/apiClient';
 import { formatProjectDate, statusLabel, typeLabel, WORKSPACE_SECTIONS } from '../../services/projectConstants';
 import { deleteProject, getProject, updateProject } from '../../services/projectService';
@@ -28,6 +29,7 @@ const SECTION_TITLES = {
 
 export default function ProjectWorkspacePage() {
   const { projectId, section } = useParams();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const newScriptMatch = useMatch('/projects/:projectId/scripts/new');
   const generateScriptMatch = useMatch('/projects/:projectId/scripts/generate');
@@ -195,6 +197,12 @@ export default function ProjectWorkspacePage() {
               <p className="text-secondary mb-0">{project.description || 'No description yet.'}</p>
             </div>
             <div className="d-flex flex-wrap gap-2">
+              {user?.role === 'admin' ? (
+                <Link className="btn btn-outline-primary" to={`/usage?project=${project.id}`}>
+                  <i className="bi bi-bar-chart" aria-hidden="true" />
+                  Usage
+                </Link>
+              ) : null}
               <Link className="btn btn-primary" to={`/studio/${project.id}`}>
                 <i className="bi bi-camera-reels" aria-hidden="true" />
                 Open Creative Studio

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ApiKeysPanel from '../components/providers/ApiKeysPanel';
 import ProviderRegistryCard from '../components/providers/ProviderRegistryCard';
 import WorkStepBox from '../components/providers/WorkStepBox';
+import PageShell from '../components/ui/PageShell';
 import AlertMessage from '../components/ui/AlertMessage';
 import EmptyState from '../components/ui/EmptyState';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
@@ -63,15 +64,10 @@ export default function ProvidersPage() {
   }
 
   return (
-    <div className="providers-page">
-      <div className="page-toolbar d-flex flex-wrap align-items-start justify-content-between gap-3">
-        <div>
-          <h1 className="visually-hidden">AI services</h1>
-          <p className="page-lede mb-0">
-            Pick a platform for each kind of work, paste a key, and save. The app checks the key for free. A key already in .env still wins.
-          </p>
-        </div>
-      </div>
+    <PageShell
+      title="AI services"
+      description="Pick a platform for each kind of work, paste a key, and save. The app checks the key for free. A key already in .env still wins."
+    >
 
       {error ? (
         <div className="mb-4">
@@ -82,7 +78,7 @@ export default function ProvidersPage() {
       {loading ? <LoadingSpinner label="Loading providers…" /> : null}
 
       {!loading && !forbidden ? (
-        <div className="d-grid gap-3 mb-4">
+        <div className="work-step-grid">
           {boxes.map((box) => (
             <WorkStepBox
               key={box.step}
@@ -132,6 +128,6 @@ export default function ProvidersPage() {
           ) : null}
         </div>
       ) : null}
-    </div>
+    </PageShell>
   );
 }
