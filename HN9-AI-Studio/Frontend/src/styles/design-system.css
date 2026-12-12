@@ -243,6 +243,9 @@ h2, .h2, .section-card__title, .section-title {
 .work-step-card--voice_hi { border-top-color: var(--tint-rose-accent); }
 .work-step-card--voice_gu { border-top-color: var(--tint-green-accent); }
 .work-step-card h3 { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; color: var(--color-heading); }
+.secret-key { display: flex; gap: 0.4rem; align-items: center; }
+.secret-key__input { -webkit-text-security: disc; flex: 1 1 auto; }
+.secret-key__input.is-visible { -webkit-text-security: none; }
 
 .app-header {
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);

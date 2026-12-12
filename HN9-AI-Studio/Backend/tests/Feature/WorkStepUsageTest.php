@@ -203,7 +203,9 @@ final class WorkStepUsageTest extends TestCase
         $this->actingAs($admin, 'sanctum')->putJson('/api/v1/ai-work-steps/video', ['provider' => 'xai'])->assertOk();
 
         $this->actingAs($admin, 'sanctum')->deleteJson('/api/v1/ai-work-steps/text')->assertOk()
-            ->assertJsonPath('data.provider_slug', null);
+            ->assertJsonPath('data.assignment', 'auto')
+            ->assertJsonPath('data.provider_slug', 'xai');
+        $this->assertNull(AiWorkStepSetting::query()->where('step', 'text')->first());
         $this->assertSame(1, ProviderSetting::query()->where('key', 'api_key')->count());
 
         $this->actingAs($admin, 'sanctum')->putJson('/api/v1/ai-work-steps/text', ['provider' => 'xai'])->assertOk();
@@ -649,6 +651,34 @@ final class WorkStepUsageTest extends TestCase
         $this->assertTrue(Schema::hasTable('ai_work_step_settings'));
         $this->assertTrue(Route::has('api.v1.ai-work-steps.index'));
         $this->assertTrue(Route::has('api.v1.ai-usage.prices.update'));
+    }
+
+    public function test_a_step_with_no_row_shows_the_provider_already_in_use(): void
+    {
+        Http::fake();
+        $admin = User::factory()->admin()->create();
+        app(\App\Services\ProviderCredentialService::class)->setKey('xai', self::XAI, [], $admin);
+        $provider = \App\Models\AiProvider::query()->where('slug', 'xai')->first();
+        $provider->forceFill([
+            'metadata' => ['last_test_result' => 'connected', 'last_tested_at' => now()->toIso8601String()],
+        ])->save();
+        $this->assertSame(0, AiWorkStepSetting::query()->count());
+
+        $boxes = collect($this->actingAs($admin, 'sanctum')->getJson('/api/v1/ai-work-steps')->assertOk()->json('data'));
+        foreach (['text', 'character_image', 'style_image', 'video'] as $step) {
+            $box = $boxes->firstWhere('step', $step);
+            $this->assertSame('xai', $box['provider_slug'], $step);
+            $this->assertSame('auto', $box['assignment'], $step);
+            $this->assertSame('stored', $box['source'], $step);
+            $this->assertSame('••••1234', $box['masked'], $step);
+            $this->assertSame('connected', $box['status'], $step);
+            $this->assertNotSame('', (string) $box['model'], $step);
+        }
+        $voice = $boxes->firstWhere('step', 'voice_en');
+        $this->assertSame('elevenlabs', $voice['provider_slug']);
+        $this->assertSame('auto', $voice['assignment']);
+        $this->assertSame('none', $voice['status']);
+        $this->assertSame(0, AiWorkStepSetting::query()->count());
     }
 
     public function test_guest_and_member_cannot_manage_work_steps(): void

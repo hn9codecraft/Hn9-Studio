@@ -7,6 +7,8 @@ namespace App\Services;
 use App\Exceptions\WorkStepException;
 use App\Models\AiWorkStepSetting;
 use App\Models\User;
+use App\Story\Support\StoryRoleProvider;
+use App\Story\Support\StoryVoiceProviderSelector;
 use App\Support\ProviderKeyDetector;
 use App\Support\WorkStepCatalog;
 use App\Support\WorkStepResolver;
@@ -160,7 +162,9 @@ final class AiWorkStepService
     {
         $definition = $this->catalog->get($step);
         $row = AiWorkStepSetting::query()->where('step', $step)->first();
-        $slug = $row instanceof AiWorkStepSetting ? $row->provider_slug : null;
+        $saved = $row instanceof AiWorkStepSetting;
+        $slug = $saved ? $row->provider_slug : $this->effectiveProvider($step);
+        $assignment = $saved ? 'saved' : (is_string($slug) && $slug !== '' ? 'auto' : 'none');
         $credential = is_string($slug) && $slug !== '' ? $this->safeStatus($slug) : null;
         $source = is_array($credential) ? (string) ($credential['source'] ?? 'none') : 'none';
         $configured = is_array($credential) && ($credential['configured'] ?? false) === true;
@@ -189,7 +193,8 @@ final class AiWorkStepService
             'model_required' => is_string($slug) && $model === null,
             'allowed_providers' => $allowed,
             'provider_slug' => $slug,
-            'provider_label' => is_string($slug) ? $this->catalog->providerLabel($slug) : null,
+            'provider_label' => is_string($slug) && $slug !== '' ? $this->catalog->providerLabel($slug) : null,
+            'assignment' => $assignment,
             'source' => $slug === null ? 'none' : $source,
             'configured' => $configured,
             'masked' => is_array($credential) ? ($credential['masked'] ?? null) : null,
@@ -203,6 +208,115 @@ final class AiWorkStepService
             'experimental' => $row instanceof AiWorkStepSetting && $row->experimental === true,
             'updated_at' => $row?->updated_at instanceof Carbon ? $row->updated_at->toIso8601String() : null,
         ];
+    }
+
+    /**
+     * Provider this step will use when the owner has not saved a box.
+     * Read-only: it does not write a row and does not change routing.
+     */
+    private function effectiveProvider(string $step): ?string
+    {
+        if (str_starts_with($step, 'voice_')) {
+            $language = substr($step, 6);
+            $slug = app(StoryVoiceProviderSelector::class)->providerFor($language);
+
+            return $this->catalog->allows($step, $slug) ? $slug : null;
+        }
+        if ($step === 'text') {
+            $chosen = StoryRoleProvider::text(null);
+            if (is_string($chosen) && $this->catalog->allows($step, $chosen)) {
+                return $chosen;
+            }
+
+            return $this->routed($step, true);
+        }
+        if ($step === 'character_image' || $step === 'style_image') {
+            $chosen = StoryRoleProvider::image(null, $step);
+            if (is_string($chosen) && $this->catalog->allows($step, $chosen)) {
+                return $chosen;
+            }
+
+            return $this->routed($step, true);
+        }
+        if ($step === 'video') {
+            return $this->routedVideo();
+        }
+
+        return null;
+    }
+
+    private function routed(string $step, bool $image): ?string
+    {
+        $ready = [];
+        foreach ($this->catalog->allowed($step) as $slug) {
+            $status = $this->safeStatus($slug);
+            if (! is_array($status) || ($status['configured'] ?? false) !== true) {
+                continue;
+            }
+            if ($image && $step !== 'text') {
+                $models = config('ai.providers.'.$slug.'.image_models');
+                if ($slug !== 'xai' && (! is_array($models) || $models === [])) {
+                    continue;
+                }
+            }
+            $ready[] = $slug;
+        }
+        if ($ready === []) {
+            return null;
+        }
+        usort($ready, function (string $left, string $right): int {
+            return $this->priority($right) <=> $this->priority($left);
+        });
+
+        return $ready[0];
+    }
+
+    private function routedVideo(): ?string
+    {
+        $order = config('story_video.routing.preferred_order', []);
+        $slugs = [];
+        if (is_array($order)) {
+            foreach ($order as $key) {
+                if (! is_string($key) || $key === '') {
+                    continue;
+                }
+                $slug = str_starts_with($key, 'video.') ? substr($key, 6) : $key;
+                if ($this->catalog->allows('video', $slug)) {
+                    $slugs[] = $slug;
+                }
+            }
+        }
+        foreach ($this->catalog->allowed('video') as $slug) {
+            if (! in_array($slug, $slugs, true)) {
+                $slugs[] = $slug;
+            }
+        }
+        foreach ($slugs as $slug) {
+            $status = $this->safeStatus($slug);
+            if (is_array($status) && ($status['configured'] ?? false) === true) {
+                return $slug;
+            }
+        }
+
+        return null;
+    }
+
+    private function priority(string $slug): int
+    {
+        $configured = config('ai.providers.'.$slug.'.priority');
+        if (is_numeric($configured)) {
+            return (int) $configured;
+        }
+
+        return match ($slug) {
+            'openai' => 100,
+            'claude' => 90,
+            'gemini' => 80,
+            'openrouter' => 70,
+            'elevenlabs' => 60,
+            'xai' => 50,
+            default => 0,
+        };
     }
 
     private function resolveSlug(string $step, ?string $chosen, ?string $apiKey): string

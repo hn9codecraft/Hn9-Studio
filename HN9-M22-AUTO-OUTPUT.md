@@ -11,6 +11,8 @@ New migration: `2026_12_12_000005_add_call_detail_to_story_ai_usage_events.php` 
 
 Tests after this follow-up: 1149 passed, 2 skipped, 18302 assertions. `npm run build` passed. Node tests: 21 passed. No new Composer or npm packages. No real provider calls.
 
+Follow-up on dfbf122 (owner PC, Chrome): a step with no saved row now shows the provider that already runs that work (xAI for text, images and video when that key is the one in use; ElevenLabs for voice when that is still the default), with the masked key and a Current tag. No row is written and routing is unchanged. API key fields are no longer password inputs, so Chrome does not fill the login password, and a field the user has not typed shows no error and is not saved. Tests after this fix: 1150 passed, 2 skipped, 18338 assertions. Node tests: 22 passed. No new migration.
+
 #### HUMAN SUMMARY
 
 AI services now has seven boxes, one for each kind of work. Pick a platform, paste a key, and press Save. The app checks the key with a free test. The same key can be reused in another box without pasting it again. A key already written in `.env` still wins and cannot be deleted from the page. Voice Gujarati stays on ElevenLabs unless you knowingly choose xAI (Experimental).

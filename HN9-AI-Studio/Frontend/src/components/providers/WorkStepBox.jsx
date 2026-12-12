@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { friendlyError } from '../../services/studioMessages';
 import { deleteWorkStep, saveWorkStep } from '../../services/workStepService';
-import { gujaratiWarning, keyProblem, platformLabel, statusLabel } from '../../services/workStepForm';
+import { fieldKeyError, gujaratiWarning, keyToSend, platformLabel, statusLabel } from '../../services/workStepForm';
 import { BusyButton, StatusBadge } from '../studio/StudioUi';
+import SecretKeyInput from './SecretKeyInput';
 
 const TONE = {
   none: 'neutral',
@@ -17,6 +18,7 @@ const TONE = {
 export default function WorkStepBox({ box, onChanged }) {
   const [provider, setProvider] = useState(box.provider_slug || '');
   const [apiKey, setApiKey] = useState('');
+  const [keyTouched, setKeyTouched] = useState(false);
   const [model, setModel] = useState('');
   const [showModel, setShowModel] = useState(false);
   const [voiceId, setVoiceId] = useState('');
@@ -31,7 +33,8 @@ export default function WorkStepBox({ box, onChanged }) {
   const warning = gujaratiWarning(box.step, chosen);
 
   async function save() {
-    const problem = keyProblem(apiKey);
+    const typed = keyToSend(apiKey, keyTouched);
+    const problem = fieldKeyError(apiKey, { touched: keyTouched });
     if (problem) {
       setError(problem);
       return;
@@ -42,12 +45,13 @@ export default function WorkStepBox({ box, onChanged }) {
     try {
       const payload = {};
       if (provider) payload.provider = provider;
-      if (apiKey.trim() !== '') payload.api_key = apiKey.trim();
+      if (typed !== '') payload.api_key = typed;
       if (showModel) payload.model = model.trim();
       if (box.needs_voice && voiceId.trim() !== '') payload.voice_id = voiceId.trim();
       if (box.step === 'voice_gu') payload.experimental = provider === 'xai';
       const saved = await saveWorkStep(box.step, payload);
       setApiKey('');
+      setKeyTouched(false);
       setVoiceId('');
       setNote(saved?.saved?.message || 'Saved.');
       onChanged?.(saved);
@@ -85,7 +89,10 @@ export default function WorkStepBox({ box, onChanged }) {
         <h3 className="h6 mb-0" id={`work-${box.step}`}>
           {box.label}
         </h3>
-        <StatusBadge tone={TONE[box.status] || 'neutral'}>{statusLabel(box.status)}</StatusBadge>
+        <span className="d-flex align-items-center gap-2">
+          {box.assignment === 'auto' ? <span className="tag-amber">Current</span> : null}
+          <StatusBadge tone={TONE[box.status] || 'neutral'}>{statusLabel(box.status)}</StatusBadge>
+        </span>
       </div>
       <p className="small text-secondary mb-2 mt-2">{box.description}</p>
       {box.masked ? <p className="small mb-2">{box.masked}</p> : null}
@@ -121,18 +128,19 @@ export default function WorkStepBox({ box, onChanged }) {
         ))}
       </select>
 
-      <label className="form-label" htmlFor={`key-${box.step}`}>
+      <label className="form-label" htmlFor={`ai-key-${box.step}`}>
         API key
       </label>
-      <input
-        id={`key-${box.step}`}
-        className="form-control"
-        type="password"
-        autoComplete="new-password"
+      <SecretKeyInput
+        id={`ai-key-${box.step}`}
         value={apiKey}
         disabled={locked}
         placeholder={locked ? 'Key from .env' : 'Paste a new key, or leave blank to reuse'}
-        onChange={(event) => setApiKey(event.target.value)}
+        onUserChange={(next) => {
+          setKeyTouched(true);
+          setApiKey(next);
+          setError(fieldKeyError(next, { touched: true }));
+        }}
       />
 
       {box.needs_voice ? (
@@ -170,7 +178,7 @@ export default function WorkStepBox({ box, onChanged }) {
         <BusyButton className="btn btn-primary btn-sm" busy={busy === 'save'} busyLabel="Saving and testing…" onClick={save}>
           Save
         </BusyButton>
-        <button type="button" className="btn btn-outline-danger btn-sm" onClick={remove} disabled={busy !== '' || !box.provider_slug}>
+        <button type="button" className="btn btn-outline-danger btn-sm" onClick={remove} disabled={busy !== '' || box.assignment !== 'saved'}>
           <i className="bi bi-trash" aria-hidden="true" /> Delete
         </button>
       </div>

@@ -41,6 +41,24 @@ export function keyProblem(value) {
   return '';
 }
 
+/** A field the user has not typed in never shows an error, even if the browser filled it. */
+export function fieldKeyError(value, { touched = false } = {}) {
+  if (!touched) {
+    return '';
+  }
+
+  return keyProblem(value);
+}
+
+/** Only a value the user typed is sent. An autofilled password stays empty. */
+export function keyToSend(value, touched) {
+  if (!touched) {
+    return '';
+  }
+
+  return String(value ?? '').trim();
+}
+
 export function allowedFor(step, providers) {
   return (providers || []).filter((item) => item && item.slug);
 }

@@ -36,3 +36,12 @@ test('client key checks reject empty-looking mistakes but allow a blank reuse', 
   assert.match(keyProblem('••••1234'), /hidden/);
   assert.equal(keyProblem('xai-test-key-1234'), '');
 });
+
+test('a pristine key field shows no error and is not sent', async () => {
+  const { fieldKeyError, keyToSend } = await import('./workStepForm.js');
+  assert.equal(fieldKeyError('login-password', { touched: false }), '');
+  assert.equal(fieldKeyError('has spaces', { touched: false }), '');
+  assert.equal(keyToSend('login-password', false), '');
+  assert.match(fieldKeyError('has spaces', { touched: true }), /spaces/);
+  assert.equal(keyToSend('  xai-test-key-1234  ', true), 'xai-test-key-1234');
+});
