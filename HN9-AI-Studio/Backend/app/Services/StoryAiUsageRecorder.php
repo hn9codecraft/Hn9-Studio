@@ -110,8 +110,8 @@ final class StoryAiUsageRecorder
     }
 
     /**
-     * The dispatcher stores a routing estimate, and xAI's adapter price map is empty,
-     * so grok-4.3 arrives here as 0. Price the actual token counts from the book instead.
+     * The dispatcher stores a routing estimate. xAI's adapter price map is empty,
+     * so that estimate is 0 for text and images. Price the logged units from the book.
      */
     private function priced(array $attributes, mixed $given): mixed
     {
@@ -119,18 +119,16 @@ final class StoryAiUsageRecorder
         if ($amount !== null && $amount > 0) {
             return $amount;
         }
-        if (! in_array((string) ($attributes['status'] ?? 'ok'), ['ok', 'sent'], true)) {
-            return $amount;
+        if ((string) ($attributes['status'] ?? 'ok') === 'error') {
+            return null;
         }
-        if ((string) ($attributes['unit_type'] ?? '') !== 'tokens') {
-            return $amount;
-        }
-        $model = $this->stringOrNull($attributes['model'] ?? null);
-        $cost = app(StoryPriceBook::class)->tokenCost(
+        $cost = app(StoryPriceBook::class)->callCost(
             $this->slug((string) ($attributes['provider_slug'] ?? '')),
-            $model,
+            $this->stringOrNull($attributes['model'] ?? null),
+            (string) ($attributes['unit_type'] ?? ''),
             (float) ($attributes['input_units'] ?? 0),
             (float) ($attributes['output_units'] ?? 0),
+            (float) ($attributes['units'] ?? 0),
         );
 
         return $cost !== null && $cost > 0 ? $cost : $amount;

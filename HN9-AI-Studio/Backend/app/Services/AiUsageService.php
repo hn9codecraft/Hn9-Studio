@@ -213,8 +213,8 @@ final class AiUsageService
                 } else {
                     $spent += $cost;
                 }
-            } elseif ($row->status === 'queued' && is_numeric($row->estimated_usd)) {
-                $reserved += (float) $row->estimated_usd;
+            } elseif ($row->status === 'queued' && $cost !== null) {
+                $reserved += $cost;
             }
             if ($row->unit_type === 'tokens') {
                 $tokensIn += (float) $row->input_units;
@@ -268,8 +268,8 @@ final class AiUsageService
             $spent = $this->spentAmount($row);
             if ($spent !== null && in_array($row->status, ['ok', 'sent'], true)) {
                 $groups[$key]['spent_usd'] += $spent;
-            } elseif ($row->status === 'queued' && is_numeric($row->estimated_usd)) {
-                $groups[$key]['reserved_usd'] += (float) $row->estimated_usd;
+            } elseif ($row->status === 'queued' && $spent !== null) {
+                $groups[$key]['reserved_usd'] += $spent;
             }
         }
 
@@ -748,12 +748,14 @@ final class AiUsageService
         if ($stored !== null && $stored > 0) {
             return $stored;
         }
-        if ((string) $row->unit_type === 'tokens' && in_array((string) $row->status, ['ok', 'sent'], true)) {
-            $repriced = $this->prices->tokenCost(
+        if (in_array((string) $row->status, ['ok', 'sent', 'queued'], true)) {
+            $repriced = $this->prices->callCost(
                 (string) $row->provider_slug,
                 is_string($row->model) ? $row->model : null,
+                (string) $row->unit_type,
                 (float) $row->input_units,
                 (float) $row->output_units,
+                (float) $row->units,
             );
             if ($repriced !== null && $repriced > 0) {
                 return $repriced;

@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\AiWorkStepSetting;
 use App\Models\Project;
+use App\Models\StoryAiUsageEvent;
 use App\Models\User;
 use App\Story\Models\StoryReel;
 use App\Story\Models\StoryScene;
@@ -61,6 +62,12 @@ final class XaiTtsTimingTest extends TestCase
             && ($request->data()['language'] ?? null) === 'en'
             && ($request->data()['voice_id'] ?? null) === 'eve'
             && ($request->data()['with_timestamps'] ?? null) === true);
+        $spoken = 'A calm narrator introduces the scene.';
+        $voice = StoryAiUsageEvent::query()->where('step', 'voice_en')->first();
+        $this->assertNotNull($voice);
+        $this->assertSame('xai', $voice->provider_slug);
+        $this->assertGreaterThan(0, (float) $voice->estimated_usd);
+        $this->assertEqualsWithDelta(round((mb_strlen($spoken) / 1000) * 0.015, 4), (float) $voice->estimated_usd, 0.0001);
         Http::assertSent(fn ($request): bool => ($request->data()['language'] ?? null) === 'hi');
 
         $alignment = null;

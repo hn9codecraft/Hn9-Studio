@@ -155,7 +155,19 @@ final readonly class StoryCostEstimator
     public function productionPreview(Project $project, int $seconds): array
     {
         $seconds = max(0, $seconds);
-        $video = $this->video($project, 'production_preview', StoryVideoCapability::TextToVideo, (float) $seconds, false);
+        // Price the whole duration at the Video box rate. A 40 second story is not
+        // one clip, and xAI rejects a single clip longer than 15 seconds, which
+        // would otherwise fall through to another provider's rate.
+        [$provider, $model] = $this->previewVideo();
+        $video = $this->price(
+            'production_preview',
+            $provider,
+            $model,
+            'seconds',
+            (float) $seconds,
+            $this->videoRate($provider, $model),
+            $this->providerConnected($provider),
+        );
         $voiceLanguage = (string) config('story_voice.default_language', 'en');
         $voiceXai = app(StoryVoiceProviderSelector::class)->providerFor($voiceLanguage) === 'xai';
         $voice = $this->price(
@@ -430,6 +442,31 @@ final readonly class StoryCostEstimator
         $key = config('ai.providers.xai.api_key');
 
         return is_string($key) && $key !== '';
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function previewVideo(): array
+    {
+        $box = null;
+        try {
+            $box = app(\App\Support\WorkStepResolver::class)->providerFor('video');
+        } catch (\Throwable) {
+            $box = null;
+        }
+        if (is_string($box) && $box !== '') {
+            $provider = str_starts_with($box, 'video.') ? $box : 'video.'.$box;
+            $model = app(\App\Support\WorkStepResolver::class)->modelFor('video');
+            if (! is_string($model) || $model === '') {
+                $model = $this->generateModel($provider);
+            }
+
+            return [$provider, $model];
+        }
+        $provider = $this->fallbackProvider();
+
+        return [$provider, $this->generateModel($provider)];
     }
 
     private function fallbackProvider(): string

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Project;
+use App\Models\StoryAiUsageEvent;
 use App\Models\User;
 use App\Story\Models\StoryCharacter;
 use App\Story\Models\StoryCharacterReference;
@@ -64,5 +65,10 @@ final class XaiImageGenerationTest extends TestCase
                 && ! array_key_exists('quality', $body);
         });
         Http::assertSent(fn ($request): bool => $request->url() === 'https://cdn.x.ai.test/character.png');
+        $usage = StoryAiUsageEvent::query()->where('step', 'character_image')->first();
+        $this->assertNotNull($usage);
+        $this->assertSame('xai', $usage->provider_slug);
+        $this->assertSame('grok-imagine-image', $usage->model);
+        $this->assertEqualsWithDelta(0.02, (float) $usage->estimated_usd, 0.000001);
     }
 }

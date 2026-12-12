@@ -58,6 +58,43 @@ final class XaiBudgetAndRoutingTest extends TestCase
         $this->assertEqualsWithDelta(5.0, $estimate->amountUsd, 0.0001);
     }
 
+    public function test_xai_image_video_and_voice_estimates_use_the_configured_rates(): void
+    {
+        $this->enableXai([
+            'ai.story_image_provider' => 'xai',
+            'story_voice.providers.en' => 'xai',
+            'story_video.routing.preferred_order' => ['video.xai'],
+        ]);
+        \App\Models\AiWorkStepSetting::query()->create([
+            'step' => 'video',
+            'provider_slug' => 'xai',
+            'experimental' => false,
+        ]);
+        app(\App\Support\WorkStepResolver::class)->forget();
+        $f = $this->productionFixture([10]);
+        $estimator = app(StoryCostEstimator::class);
+
+        $image = $estimator->estimate($f['project'], 'reference_image', ['count' => 1, 'step' => 'character_image']);
+        $video = $estimator->estimate($f['project'], 'video_generate', ['seconds' => 10]);
+        $voice = $estimator->estimate($f['project'], 'audio', ['text' => str_repeat('a', 1000), 'language' => 'en']);
+        $preview = $estimator->productionPreview($f['project'], 40);
+
+        $this->assertSame('xai', $image->providerKey);
+        $this->assertSame('grok-imagine-image', $image->modelKey);
+        $this->assertEqualsWithDelta(0.02, $image->amountUsd, 0.0001);
+        $this->assertTrue($image->available);
+        $this->assertSame('video.xai', $video->providerKey);
+        $this->assertSame('grok-imagine-video-1.5-lite', $video->modelKey);
+        $this->assertEqualsWithDelta(0.2, $video->amountUsd, 0.0001);
+        $this->assertTrue($video->available);
+        $this->assertSame('audio.xai', $voice->providerKey);
+        $this->assertEqualsWithDelta(0.015, $voice->amountUsd, 0.0001);
+        $this->assertTrue($voice->available);
+        $this->assertSame('video.xai', $preview['video']['provider_key']);
+        $this->assertEqualsWithDelta(0.8, $preview['video']['amount_usd'], 0.0001);
+        $this->assertNotEquals(4.8, $preview['video']['amount_usd']);
+    }
+
     public function test_a_tiny_budget_blocks_text_image_video_and_voice_before_any_request(): void
     {
         $this->enableXai([

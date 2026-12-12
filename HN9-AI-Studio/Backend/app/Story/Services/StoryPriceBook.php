@@ -70,6 +70,24 @@ final class StoryPriceBook
      * Cost of one logged call from the rates above.
      * Token rows use the actual input and output counts. A stored 0 is not a price.
      */
+    /**
+     * Price one logged call. Token rows use input and output counts.
+     * Images and seconds use the unit count. Voice uses characters per thousand.
+     */
+    public function callCost(string $provider, ?string $model, string $unit, float $inputUnits, float $outputUnits, float $units): ?float
+    {
+        if ($unit === 'tokens') {
+            return $this->tokenCost($provider, $model, $inputUnits, $outputUnits);
+        }
+        $rate = $this->perUnit($provider, is_string($model) ? $model : '', $unit);
+        if (! is_numeric($rate)) {
+            return null;
+        }
+        $quantity = $unit === 'characters' ? $units / 1000 : $units;
+
+        return round($quantity * (float) $rate, 6);
+    }
+
     public function tokenCost(string $provider, ?string $model, float $inputUnits, float $outputUnits): ?float
     {
         if (! is_string($model) || trim($model) === '') {

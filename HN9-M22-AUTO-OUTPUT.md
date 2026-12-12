@@ -17,6 +17,8 @@ Follow-up on voice boxes set to xAI: the catalog default for voice_en, voice_hi 
 
 Follow-up on the owner's plan row and budget badge: a grok-4.3 plan call was stored at $0 because the dispatcher keeps a routing estimate, and xAI's adapter price map is empty, so that estimate is 0. The Usage page now prices a stored 0 from the xAI text rates ($1.25 in / $2.50 out per 1M) using the row's real token counts. New rows are priced the same way at log time. The sample row (3652 in, 1539 out) is about $0.008413. No migration. The project header badge uses the budget's own currency. A USD 4 budget shows `$0.00 / $4.00`, with the rupee equivalent in parentheses. Tests after this fix: 1155 passed, 2 skipped, 18410 assertions. `npm run build` passed. Node tests: 25 passed.
 
+Follow-up on xAI image, video and voice: a zero routing estimate is replaced from the configured rates when the row is logged (image $0.02, video lite $0.02 per second, TTS $0.015 per 1K characters). Pre-call estimates use those same rates, so the budget guard still blocks. The Quick start 40 second video figure follows the Video box. xAI lite is $0.80, not Runway's $4.80, because a 40 second story is not one clip and xAI rejects a clip longer than 15 seconds. No new migration. Tests after this fix: 1157 passed, 2 skipped, 18442 assertions. `npm run build` passed. Node tests: 25 passed.
+
 #### HUMAN SUMMARY
 
 AI services now has seven boxes, one for each kind of work. Pick a platform, paste a key, and press Save. The app checks the key with a free test. The same key can be reused in another box without pasting it again. A key already written in `.env` still wins and cannot be deleted from the page. Voice Gujarati stays on ElevenLabs unless you knowingly choose xAI (Experimental).
