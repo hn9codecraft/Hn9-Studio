@@ -19,6 +19,8 @@ Follow-up on the owner's plan row and budget badge: a grok-4.3 plan call was sto
 
 Follow-up on xAI image, video and voice: a zero routing estimate is replaced from the configured rates when the row is logged (image $0.02, video lite $0.02 per second, TTS $0.015 per 1K characters). Pre-call estimates use those same rates, so the budget guard still blocks. The Quick start 40 second video figure follows the Video box. xAI lite is $0.80, not Runway's $4.80, because a 40 second story is not one clip and xAI rejects a clip longer than 15 seconds. No new migration. Tests after this fix: 1157 passed, 2 skipped, 18442 assertions. `npm run build` passed. Node tests: 25 passed.
 
+Follow-up on character pictures: the image prompt now starts with the project visual style and Look & Feel (mood, lighting, colours), then who, look, clothing, personality and the other character fields. The old "neutral studio lighting" line is gone, so a cartoon style is not drawn as a photograph. Style pictures use the same order. Scene videos use a separate prompt builder and were left as they are. No new migration. Tests after this fix: 1158 passed, 2 skipped, 18466 assertions. `npm run build` passed. Node tests: 25 passed.
+
 #### HUMAN SUMMARY
 
 AI services now has seven boxes, one for each kind of work. Pick a platform, paste a key, and press Save. The app checks the key with a free test. The same key can be reused in another box without pasting it again. A key already written in `.env` still wins and cannot be deleted from the page. Voice Gujarati stays on ElevenLabs unless you knowingly choose xAI (Experimental).

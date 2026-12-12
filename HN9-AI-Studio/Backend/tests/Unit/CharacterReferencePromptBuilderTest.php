@@ -26,8 +26,9 @@ final class CharacterReferencePromptBuilderTest extends TestCase
 
         $this->assertStringContainsString('Do not invent unrelated details', $prompt);
         $this->assertStringContainsString('Character name: Aarav', $prompt);
-        $this->assertStringContainsString('Appearance: 12-year-old boy', $prompt);
+        $this->assertStringContainsString('What they look like: 12-year-old boy', $prompt);
         $this->assertStringContainsString('Clothing: Blue hoodie', $prompt);
-        $this->assertStringContainsString('Special identifying details: Small scar', $prompt);
+        $this->assertStringContainsString('Anything that must always appear: Small scar', $prompt);
+        $this->assertStringNotContainsString('neutral studio', $prompt);
     }
 }
