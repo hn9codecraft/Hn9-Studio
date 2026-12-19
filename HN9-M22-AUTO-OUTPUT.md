@@ -21,6 +21,8 @@ Follow-up on xAI image, video and voice: a zero routing estimate is replaced fro
 
 Follow-up on character pictures: the image prompt now starts with the project visual style and Look & Feel (mood, lighting, colours), then who, look, clothing, personality and the other character fields. The old "neutral studio lighting" line is gone, so a cartoon style is not drawn as a photograph. Style pictures use the same order. Scene videos use a separate prompt builder and were left as they are. No new migration. Tests after this fix: 1158 passed, 2 skipped, 18466 assertions. `npm run build` passed. Node tests: 25 passed.
 
+Follow-up on xAI sound: Check progress now finishes a job whose MP3 is already in `hn9/voice/pending/`, moves the file into private storage, and sets the sound to pending review. It does not call xAI again. The Sound form shows `grok-tts` when that language is on xAI, and the ElevenLabs voice warning appears only when ElevenLabs is the provider. No new migration. Tests after this fix: 1160 passed, 2 skipped, 18496 assertions. `npm run build` passed. Node tests: 27 passed.
+
 #### HUMAN SUMMARY
 
 AI services now has seven boxes, one for each kind of work. Pick a platform, paste a key, and press Save. The app checks the key with a free test. The same key can be reused in another box without pasting it again. A key already written in `.env` still wins and cannot be deleted from the page. Voice Gujarati stays on ElevenLabs unless you knowingly choose xAI (Experimental).

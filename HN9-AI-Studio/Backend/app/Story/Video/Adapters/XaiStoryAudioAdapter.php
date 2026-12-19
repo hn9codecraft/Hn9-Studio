@@ -225,7 +225,9 @@ final readonly class XaiStoryAudioAdapter implements LiveStoryVideoProviderAdapt
             return StoryVideoJobStatus::Failed;
         }
 
-        return StoryVideoJobStatus::Processing;
+        // The MP3 is already on disk. Completed tells the refresh to call result()
+        // and move it into private storage. A stuck processing job finishes the same way.
+        return StoryVideoJobStatus::Completed;
     }
 
     public function cancel(StoryVideoGenerationJob $job): void
@@ -262,7 +264,7 @@ final readonly class XaiStoryAudioAdapter implements LiveStoryVideoProviderAdapt
             'status' => StoryVideoJobStatus::Completed->value,
             'completed_at' => now(),
             'provider_metadata' => array_merge((array) $job->provider_metadata, [
-                'storage' => ['disk' => self::DISK, 'path' => $path, 'mime' => 'audio/mpeg', 'checksum' => hash('sha256', $bytes)],
+                'storage' => ['disk' => self::DISK, 'path' => $path, 'mime' => 'audio/mpeg', 'size' => strlen($bytes), 'checksum' => hash('sha256', $bytes)],
             ]),
         ])->save();
 

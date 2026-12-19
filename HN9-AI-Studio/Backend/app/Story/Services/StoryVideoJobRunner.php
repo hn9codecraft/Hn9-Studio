@@ -398,7 +398,11 @@ final readonly class StoryVideoJobRunner
         try {
             $status = $adapter->status($job);
             $job->refresh();
-            if ($status === StoryVideoJobStatus::Processing && ($job->provider_metadata['download_pending'] ?? false) === true) {
+            $storageReady = is_array($job->provider_metadata['storage'] ?? null);
+            $downloadReady = $status === StoryVideoJobStatus::Processing
+                && ($job->provider_metadata['download_pending'] ?? false) === true;
+            $finishedLocally = $status === StoryVideoJobStatus::Completed && ! $storageReady;
+            if ($downloadReady || $finishedLocally) {
                 $adapter->result($job);
                 $job->refresh();
             }

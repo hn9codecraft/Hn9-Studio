@@ -10,6 +10,8 @@ use App\Models\StoryAiUsageEvent;
 use App\Models\User;
 use App\Story\Models\StoryReel;
 use App\Story\Models\StoryScene;
+use App\Story\Models\StorySceneAudio;
+use App\Story\Models\StoryVideoGenerationJob;
 use App\Story\Models\StoryWorkspace;
 use App\Support\WorkStepResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,6 +105,88 @@ final class XaiTtsTimingTest extends TestCase
 
         Http::assertSent(fn ($request): bool => str_contains($request->url(), 'api.elevenlabs.io'));
         Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'api.x.ai'));
+    }
+
+    public function test_check_progress_finishes_a_stuck_xai_sound_without_calling_xai_again(): void
+    {
+        $this->enableXai(['story_voice.providers.en' => 'xai']);
+        Http::fake([
+            'https://api.x.ai/v1/tts' => Http::response([
+                'audio' => base64_encode('audio-bytes'),
+                'content_type' => 'audio/mpeg',
+            ]),
+        ]);
+        [$user, $project, $scene] = $this->scene();
+
+        $created = $this->actingAs($user, 'sanctum')
+            ->postJson($this->url($project, $scene), $this->body('en'))
+            ->assertCreated()
+            ->json('data');
+        $this->assertSame('completed', $created['status']);
+        $this->assertSame('pending_review', $created['review_status']);
+        $this->assertSame('grok-tts', $created['voice_model']);
+
+        $audio = StorySceneAudio::query()->where('uuid', $created['id'])->firstOrFail();
+        $job = StoryVideoGenerationJob::query()->findOrFail($audio->story_video_generation_job_id);
+        $operation = (string) $job->operation_id;
+        $stored = (string) $audio->path;
+        $this->assertNotSame('', $stored);
+        Storage::disk('voice')->move($stored, 'pending/'.$operation);
+        $metadata = (array) $job->provider_metadata;
+        unset($metadata['storage']);
+        $job->forceFill([
+            'status' => 'processing',
+            'completed_at' => null,
+            'provider_metadata' => $metadata,
+        ])->save();
+        $audio->forceFill([
+            'status' => 'processing',
+            'review_status' => 'draft',
+            'disk' => null,
+            'path' => null,
+            'mime' => null,
+            'size' => null,
+            'checksum' => null,
+        ])->save();
+
+        Http::fake();
+        $checked = $this->actingAs($user, 'sanctum')
+            ->getJson($this->url($project, $scene).'/'.$created['id'])
+            ->assertOk()
+            ->json('data');
+        $this->assertSame('completed', $checked['status']);
+        $this->assertSame('pending_review', $checked['review_status']);
+        $audio->refresh();
+        $this->assertSame('voice', $audio->disk);
+        $this->assertNotNull($audio->path);
+        $this->assertFalse(str_starts_with((string) $audio->path, 'pending/'));
+        $this->assertTrue(Storage::disk('voice')->exists((string) $audio->path));
+        $this->assertFalse(Storage::disk('voice')->exists('pending/'.$operation));
+        $this->assertSame('audio/mpeg', $audio->mime);
+        $this->assertNotNull($audio->checksum);
+        $this->assertGreaterThan(0, (int) $audio->size);
+        Http::assertNothingSent();
+    }
+
+    public function test_hindi_on_xai_reports_grok_tts_and_not_the_elevenlabs_model(): void
+    {
+        $this->enableXai();
+        AiWorkStepSetting::query()->create([
+            'step' => 'voice_hi',
+            'provider_slug' => 'xai',
+            'experimental' => false,
+        ]);
+        app(WorkStepResolver::class)->forget();
+
+        $languages = $this->actingAs(User::factory()->create(), 'sanctum')
+            ->getJson('/api/v1/story/voice-languages')
+            ->assertOk()
+            ->json('data.languages');
+        $hindi = collect($languages)->firstWhere('code', 'hi');
+        $this->assertSame('xai', $hindi['provider']);
+        $this->assertSame('grok-tts', $hindi['model']);
+        $this->assertTrue($hindi['voice_configured']);
+        $this->assertNotSame('eleven_multilingual_v2', $hindi['model']);
     }
 
     public function test_a_voice_box_set_to_xai_sends_the_story_to_xai(): void

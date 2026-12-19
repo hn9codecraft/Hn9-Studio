@@ -11,6 +11,7 @@ import {
   reworkStorySceneAudio,
   selectStorySceneAudio,
 } from '../../services/storyService';
+import { showElevenLabsVoiceWarning, voiceModelLine } from '../../services/storyVoiceForm';
 import {
   formatSeconds,
   isJobActive,
@@ -412,8 +413,8 @@ function SoundRow({ scene, role, versions, connected, anyConnected, onChanged, s
                 </option>
               ))}
             </select>
-            {chosen?.model ? <p className="small text-secondary mb-0 mt-1">Voice model: {chosen.model}</p> : null}
-            {chosen && chosen.voice_configured === false ? (
+            {voiceModelLine(chosen) ? <p className="small text-secondary mb-0 mt-1">{voiceModelLine(chosen)}</p> : null}
+            {showElevenLabsVoiceWarning(chosen) ? (
               <p className="small text-warning mb-0 mt-1">
                 No voice set for {chosen.label}; the default voice will be used. Set ELEVENLABS_VOICE_{chosen.code.toUpperCase()} or pick a voice in AI services.
               </p>
