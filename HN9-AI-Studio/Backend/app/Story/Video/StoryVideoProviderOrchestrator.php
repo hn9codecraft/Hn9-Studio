@@ -250,8 +250,20 @@ final readonly class StoryVideoProviderOrchestrator
     private function preferredOrder(): array
     {
         $order = config('story_video.routing.preferred_order', ['video.runway', 'video.luma', 'video.seedance']);
+        $order = is_array($order) ? array_values(array_filter($order, 'is_string')) : [];
+        try {
+            $box = app(\App\Support\WorkStepResolver::class)->providerFor('video');
+        } catch (\Throwable) {
+            $box = null;
+        }
+        if (! is_string($box) || $box === '') {
+            return $order;
+        }
+        $key = str_starts_with($box, 'video.') ? $box : 'video.'.$box;
+        $rest = array_values(array_filter($order, static fn (string $item): bool => $item !== $key));
+        array_unshift($rest, $key);
 
-        return is_array($order) ? array_values(array_filter($order, 'is_string')) : [];
+        return $rest;
     }
 
     private function fallbackEnabled(): bool

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { STORY_ASPECT_RATIOS, STORY_LANGUAGES } from '../../services/storyConstants';
+import { budgetRemainingText } from '../../services/budgetFormat';
 import { estimateQuickStart, listStoryTemplates, quickStartStory } from '../../services/storyService';
 import { friendlyError } from '../../services/studioMessages';
 import { useFeedback, useStudio } from './StudioContext';
@@ -307,12 +308,7 @@ export default function QuickVideoWizard({ overwrite = false, onCancel, onDone }
               Video {money(estimate?.full_video_preview?.video)} · Voice {money(estimate?.full_video_preview?.voice)}. This rough
               price is not charged and does not change the budget.
             </p>
-            <p className="small mb-0">
-              Spent ${Number(estimate?.budget?.spent_total_usd || 0).toFixed(2)}
-              {estimate?.budget?.remaining?.amount_usd != null
-                ? ` · Remaining $${Number(estimate.budget.remaining.amount_usd).toFixed(2)}`
-                : ' · No budget set'}
-            </p>
+            <p className="small mb-0">{budgetRemainingText(estimate?.budget)}</p>
             {!textConnected ? (
               <p className="mb-0">
                 Text AI not connected. You can still create the draft.

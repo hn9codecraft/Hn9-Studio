@@ -337,6 +337,27 @@ final class StoryQuickStartTest extends TestCase
         $this->assertFalse($response->json('data.plan_estimate.available'));
     }
 
+    public function test_a_forty_second_preview_uses_the_xai_video_box_not_another_rate(): void
+    {
+        [$user, $project] = $this->ownerProject();
+        \App\Models\AiWorkStepSetting::query()->create([
+            'step' => 'video',
+            'provider_slug' => 'xai',
+            'experimental' => false,
+        ]);
+        app(\App\Support\WorkStepResolver::class)->forget();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson($this->url($project).'/estimate', $this->companyPayload(['duration_seconds' => 40]))
+            ->assertOk();
+
+        Http::assertNothingSent();
+        $response->assertJsonPath('data.full_video_preview.video.provider_key', 'video.xai')
+            ->assertJsonPath('data.full_video_preview.video.model_key', 'grok-imagine-video-1.5-lite');
+        $this->assertEquals(0.02, $response->json('data.full_video_preview.video.rate_usd'));
+        $this->assertEquals(0.8, $response->json('data.full_video_preview.video.amount_usd'));
+    }
+
     public function test_authorization_and_throttle_middleware(): void
     {
         $this->postJson('/api/v1/story/templates')->assertStatus(405);

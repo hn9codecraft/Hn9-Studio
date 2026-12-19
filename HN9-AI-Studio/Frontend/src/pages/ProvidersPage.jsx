@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import ApiKeysPanel from '../components/providers/ApiKeysPanel';
 import ProviderRegistryCard from '../components/providers/ProviderRegistryCard';
+import WorkStepBox from '../components/providers/WorkStepBox';
+import PageShell from '../components/ui/PageShell';
 import AlertMessage from '../components/ui/AlertMessage';
 import EmptyState from '../components/ui/EmptyState';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import { ApiError } from '../services/apiClient';
 import { listProviders } from '../services/providerService';
+import { listWorkSteps } from '../services/workStepService';
 
 export default function ProvidersPage() {
   const [providers, setProviders] = useState([]);
@@ -13,6 +16,7 @@ export default function ProvidersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [forbidden, setForbidden] = useState(false);
+  const [boxes, setBoxes] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,9 +28,11 @@ export default function ProvidersPage() {
 
       try {
         const result = await listProviders({ perPage: 50 });
+        const steps = await listWorkSteps();
         if (!cancelled) {
           setProviders(result.data);
           setMeta(result.meta);
+          setBoxes(Array.isArray(steps) ? steps : []);
         }
       } catch (err) {
         if (!cancelled) {
@@ -58,15 +64,10 @@ export default function ProvidersPage() {
   }
 
   return (
-    <div className="providers-page">
-      <div className="page-toolbar d-flex flex-wrap align-items-start justify-content-between gap-3">
-        <div>
-          <h1 className="visually-hidden">AI services</h1>
-          <p className="page-lede mb-0">
-            Turn AI services on or off, and update how they are set up. Saved secrets stay hidden.
-          </p>
-        </div>
-      </div>
+    <PageShell
+      title="AI services"
+      description="Pick a platform for each kind of work, paste a key, and save. The app checks the key for free. A key already in .env still wins."
+    >
 
       {error ? (
         <div className="mb-4">
@@ -76,7 +77,28 @@ export default function ProvidersPage() {
 
       {loading ? <LoadingSpinner label="Loading providers…" /> : null}
 
-      {!loading && !forbidden ? <ApiKeysPanel /> : null}
+      {!loading && !forbidden ? (
+        <div className="work-step-grid">
+          {boxes.map((box) => (
+            <WorkStepBox
+              key={box.step}
+              box={box}
+              onChanged={() => {
+                listWorkSteps().then((steps) => setBoxes(Array.isArray(steps) ? steps : [])).catch(() => {});
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {!loading && !forbidden ? (
+        <details className="mb-4">
+          <summary className="h6">Advanced: keys by platform</summary>
+          <div className="mt-3">
+            <ApiKeysPanel />
+          </div>
+        </details>
+      ) : null}
 
       {!loading && forbidden ? (
         <EmptyState
@@ -106,6 +128,6 @@ export default function ProvidersPage() {
           ) : null}
         </div>
       ) : null}
-    </div>
+    </PageShell>
   );
 }

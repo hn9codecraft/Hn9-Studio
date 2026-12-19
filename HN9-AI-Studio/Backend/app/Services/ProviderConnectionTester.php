@@ -7,6 +7,7 @@ namespace App\Services;
 use App\AI\Support\ProviderErrorSanitizer;
 use App\Models\AiProvider;
 use App\Models\User;
+use App\Support\ProviderKeyDetector;
 use App\Support\RuntimeProviderCredentials;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -16,10 +17,11 @@ final class ProviderConnectionTester
     public function __construct(
         private ProviderCredentialService $credentials,
         private ProviderRegistryService $registry,
+        private ProviderKeyDetector $detector,
     ) {}
 
     /**
-     * @return array{slug: string, result: string, message: string, supported: bool}
+     * @return array{slug: string, result: string, message: string, supported: bool, hint: string|null}
      */
     public function test(string $slug, ?User $user = null): array
     {
@@ -29,6 +31,7 @@ final class ProviderConnectionTester
                 'result' => 'unsupported',
                 'message' => 'This provider cannot be tested here.',
                 'supported' => false,
+                'hint' => null,
             ];
         }
 
@@ -41,6 +44,7 @@ final class ProviderConnectionTester
                 'result' => 'not_verifiable',
                 'message' => $stored['message'],
                 'supported' => true,
+                'hint' => null,
             ];
         }
 
@@ -53,8 +57,12 @@ final class ProviderConnectionTester
                 'result' => 'invalid_key',
                 'message' => ProviderErrorSanitizer::message('No key is saved for this provider.', 'No key is saved for this provider.'),
                 'supported' => true,
+                'hint' => null,
             ];
         }
+
+        $format = $this->detector->formatMessage($slug, $key);
+        $hint = $this->detector->keyHint($slug, $key);
 
         try {
             $headers = [];
@@ -68,25 +76,28 @@ final class ProviderConnectionTester
             return [
                 'slug' => $slug,
                 'result' => 'unreachable',
-                'message' => $stored['message'],
+                'message' => $format ?? $stored['message'],
                 'supported' => true,
+                'hint' => $hint,
             ];
         }
 
         $status = $response->status();
         $result = match (true) {
             $status >= 200 && $status < 300 => 'connected',
-            $status === 401 || $status === 403 => 'invalid_key',
+            $status === 400 || $status === 401 || $status === 403 || $status === 422 => 'invalid_key',
             $status === 429 => 'rate_limited',
             default => 'unreachable',
         };
         $stored = $this->store($slug, $result, $user);
+        $message = $format !== null && $result === 'unreachable' ? $format : $stored['message'];
 
         return [
             'slug' => $slug,
             'result' => $result,
-            'message' => $stored['message'],
+            'message' => $message,
             'supported' => true,
+            'hint' => $hint,
         ];
     }
 

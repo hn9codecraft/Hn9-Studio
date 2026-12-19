@@ -79,6 +79,10 @@ final class StoryUsageService
         }
 
         $cost = $this->reportedCost($job);
+        app(\App\Services\StoryAiUsageRecorder::class)->fromVideoJob(
+            $job,
+            is_numeric($cost['amount'] ?? null) ? (float) $cost['amount'] : null,
+        );
         StoryUsageLedgerEntry::query()->firstOrCreate(
             ['story_video_generation_job_id' => $job->id],
             [

@@ -22,10 +22,10 @@ final class StyleReferencePromptBuilderTest extends TestCase
 
         $prompt = (new StyleReferencePromptBuilder)->build($style);
 
-        $this->assertStringContainsString('Do not invent unrelated style attributes', $prompt);
+        $this->assertStringContainsString('Draw in this visual style', $prompt);
         $this->assertStringContainsString('Visual style: 3D cinematic animation', $prompt);
         $this->assertStringContainsString('Lighting: Warm sunset lighting', $prompt);
-        $this->assertStringContainsString('Environment style: Fantasy village', $prompt);
+        $this->assertStringContainsString('Backgrounds: Fantasy village', $prompt);
         $this->assertStringContainsString('Mood: Whimsical and emotional', $prompt);
     }
 }

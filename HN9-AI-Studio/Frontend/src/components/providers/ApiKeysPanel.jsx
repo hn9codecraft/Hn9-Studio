@@ -7,6 +7,7 @@ import {
   testProviderCredential,
 } from '../../services/providerService';
 import { BusyButton, StatusBadge } from '../studio/StudioUi';
+import SecretKeyInput from './SecretKeyInput';
 
 const HELP = {
   openai: 'https://platform.openai.com/api-keys',
@@ -34,6 +35,7 @@ export default function ApiKeysPanel() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [drafts, setDrafts] = useState({});
+  const [touched, setTouched] = useState({});
   const [advanced, setAdvanced] = useState({});
   const [busy, setBusy] = useState('');
   const [confirming, setConfirming] = useState('');
@@ -69,7 +71,7 @@ export default function ApiKeysPanel() {
     setError('');
     try {
       const payload = { settings };
-      if (apiKey !== '') payload.api_key = apiKey;
+      if (touched[slug] && apiKey.trim() !== '') payload.api_key = apiKey.trim();
       await saveProviderCredential(slug, payload);
       setDrafts((current) => ({ ...current, [slug]: '' }));
       await load();
@@ -130,17 +132,18 @@ export default function ApiKeysPanel() {
                 {row.last_tested_at ? <span className="text-secondary"> · Last tested {row.last_tested_at}</span> : null}
               </p>
               {locked ? <p className="small text-secondary">Set in Backend/.env. Remove it there to manage it here.</p> : null}
-              <label className="form-label" htmlFor={`key-${row.slug}`}>
+              <label className="form-label" htmlFor={`platform-key-${row.slug}`}>
                 API key
               </label>
-              <input
-                id={`key-${row.slug}`}
-                className="form-control"
-                type="password"
-                autoComplete="off"
+              <SecretKeyInput
+                id={`platform-key-${row.slug}`}
                 value={drafts[row.slug] || ''}
                 disabled={locked}
-                onChange={(event) => setDrafts((current) => ({ ...current, [row.slug]: event.target.value }))}
+                placeholder={locked ? 'Key from .env' : 'Paste a new key'}
+                onUserChange={(next) => {
+                  setTouched((current) => ({ ...current, [row.slug]: true }));
+                  setDrafts((current) => ({ ...current, [row.slug]: next }));
+                }}
               />
               {HELP[row.slug] ? (
                 <p className="small mt-2 mb-2">

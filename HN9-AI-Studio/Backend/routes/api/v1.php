@@ -21,6 +21,8 @@ use App\Http\Controllers\Api\V1\ProjectExportController;
 use App\Http\Controllers\Api\V1\ProjectInputController;
 use App\Http\Controllers\Api\V1\ProjectPromptController;
 use App\Http\Controllers\Api\V1\ProviderController;
+use App\Http\Controllers\Api\V1\AiUsageController;
+use App\Http\Controllers\Api\V1\AiWorkStepController;
 use App\Http\Controllers\Api\V1\ProviderCredentialController;
 use App\Http\Controllers\Api\V1\ScriptController;
 use App\Http\Controllers\Api\V1\SettingsController;
@@ -222,6 +224,11 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::put('provider-credentials/{slug}', [ProviderCredentialController::class, 'update'])->middleware('throttle:10,1')->name('provider-credentials.update');
     Route::delete('provider-credentials/{slug}/key', [ProviderCredentialController::class, 'destroyKey'])->middleware('throttle:10,1')->name('provider-credentials.key.destroy');
     Route::post('provider-credentials/{slug}/test', [ProviderCredentialController::class, 'test'])->middleware('throttle:generation')->name('provider-credentials.test');
+    Route::get('ai-work-steps', [AiWorkStepController::class, 'index'])->middleware('throttle:60,1')->name('ai-work-steps.index');
+    Route::put('ai-work-steps/{step}', [AiWorkStepController::class, 'update'])->middleware('throttle:10,1')->name('ai-work-steps.update');
+    Route::delete('ai-work-steps/{step}', [AiWorkStepController::class, 'destroy'])->middleware('throttle:10,1')->name('ai-work-steps.destroy');
+    Route::get('ai-usage', [AiUsageController::class, 'index'])->middleware('throttle:60,1')->name('ai-usage.index');
+    Route::put('ai-usage/prices', [AiUsageController::class, 'updatePrices'])->middleware('throttle:10,1')->name('ai-usage.prices.update');
 
     Route::get('provider-settings', [ProviderController::class, 'settingsIndex'])->name('provider-settings.index');
     Route::get('provider-settings/{uuid}', [ProviderController::class, 'showSetting'])->name('provider-settings.show');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\StoryAiUsageEvent;
 use App\Story\Contracts\StoryProductionPlanServiceInterface;
 use App\Story\Enums\StoryCharacterReferenceStatus;
 use App\Story\Models\StoryCharacter;
@@ -49,6 +50,13 @@ final class XaiVideoAdapterTest extends TestCase
             ])
             ->assertCreated()
             ->json('data.generation.id');
+
+        $queued = StoryVideoGenerationJob::query()->where('uuid', $id)->firstOrFail();
+        $usage = StoryAiUsageEvent::query()->where('source_id', (string) $queued->id)->first();
+        $this->assertNotNull($usage);
+        $this->assertSame('grok-imagine-video-1.5-lite', $usage->model);
+        $this->assertSame('seconds', $usage->unit_type);
+        $this->assertEqualsWithDelta(0.2, (float) $usage->estimated_usd, 0.0001);
 
         $this->finish($f, $plan, $unit, $id);
 

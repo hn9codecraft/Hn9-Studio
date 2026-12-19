@@ -92,8 +92,10 @@ final readonly class StoryStyleReferenceService implements StoryStyleReferenceSe
         $style = $this->styles->styleForProject($project);
         $prompt = $this->promptBuilder->build($style);
 
-        $provider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null);
-        $model = is_string($options['model'] ?? null) ? $options['model'] : null;
+        $provider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null, 'style_image');
+        $model = is_string($options['model'] ?? null) && $options['model'] !== ''
+            ? $options['model']
+            : app(\App\Support\WorkStepResolver::class)->modelFor('style_image');
 
         $request = new ImageRequest(
             prompt: $prompt,
@@ -143,7 +145,7 @@ final readonly class StoryStyleReferenceService implements StoryStyleReferenceSe
         }
 
         try {
-            return $this->references->create($style, [
+            $created = $this->references->create($style, [
                 'source' => StoryStyleReferenceSource::Generated->value,
                 'role' => $this->resolveRole(is_string($options['role'] ?? null) ? $options['role'] : null)->value,
                 'version' => $this->references->nextVersion($style),
@@ -168,6 +170,23 @@ final readonly class StoryStyleReferenceService implements StoryStyleReferenceSe
                     'estimated_cost' => $result->estimatedCost,
                 ],
             ]);
+            app(\App\Services\StoryAiUsageRecorder::class)->record([
+                'project_id' => $project->id,
+                'story_workspace_id' => $style->story_workspace_id,
+                'step' => 'style_image',
+                'action' => 'generate',
+                'provider_slug' => (string) $result->providerKey,
+                'model' => $response->model ?? $model,
+                'unit_type' => 'images',
+                'units' => 1,
+                'status' => 'ok',
+                'duration_ms' => $result->durationMs ?? null,
+                'estimated_usd' => is_numeric($result->estimatedCost ?? null) ? (float) $result->estimatedCost : null,
+                'source_type' => 'story_style_reference',
+                'source_id' => (string) $created->id,
+            ]);
+
+            return $created;
         } catch (Throwable $exception) {
             $this->store->delete($stored->disk, $stored->path);
             throw $exception;

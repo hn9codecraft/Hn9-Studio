@@ -247,7 +247,7 @@ final readonly class ExecutionOrchestrator implements ExecutionOrchestratorInter
 
         $model = isset($options['model']) && is_string($options['model']) && $options['model'] !== ''
             ? $options['model']
-            : null;
+            : app(\App\Support\WorkStepResolver::class)->modelFor('character_image');
         $size = isset($options['size']) && is_string($options['size']) && $options['size'] !== ''
             ? $options['size']
             : null;
@@ -275,7 +275,7 @@ final readonly class ExecutionOrchestrator implements ExecutionOrchestratorInter
             count: 1,
         );
 
-        $imageProvider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null);
+        $imageProvider = StoryRoleProvider::image(is_string($options['provider'] ?? null) ? $options['provider'] : null, 'character_image');
         $dispatchOptions = $imageProvider !== null ? DispatchOptions::only($imageProvider) : DispatchOptions::make();
 
         try {

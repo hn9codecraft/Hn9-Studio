@@ -19,6 +19,11 @@ final class StoryRouteSmokeTest extends TestCase
             'api.v1.providers.index' => null,
             'api.v1.provider-credentials.update' => 'throttle:10,1',
             'api.v1.provider-credentials.test' => 'throttle:generation',
+            'api.v1.ai-work-steps.index' => 'throttle:60,1',
+            'api.v1.ai-work-steps.update' => 'throttle:10,1',
+            'api.v1.ai-work-steps.destroy' => 'throttle:10,1',
+            'api.v1.ai-usage.index' => 'throttle:60,1',
+            'api.v1.ai-usage.prices.update' => 'throttle:10,1',
             'api.v1.story.templates.index' => null,
             'api.v1.story.projects.quick-start.estimate' => 'throttle:60,1',
             'api.v1.story.projects.quick-start.store' => 'throttle:generation',
@@ -62,6 +67,8 @@ final class StoryRouteSmokeTest extends TestCase
             }
         }
 
+        $this->getJson('/api/v1/ai-work-steps')->assertUnauthorized();
+        $this->getJson('/api/v1/ai-usage')->assertUnauthorized();
         $this->postJson('/api/v1/story/projects/'.$sample.'/cost/estimate', [])->assertUnauthorized();
         $this->getJson('/api/v1/story/projects/'.$sample.'/progress')->assertUnauthorized();
         $this->postJson('/api/v1/story/projects/'.$sample.'/production-plans/'.$sample.'/units/'.$sample.'/retry', [])->assertUnauthorized();
